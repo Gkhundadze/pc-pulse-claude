@@ -1,0 +1,15 @@
+PC Pulse, პორტატული ვერსია (Windows 10 და 11, 64 ბიტი)
+
+1. ამოალაგე მთელი საქაღალდე zip-იდან. zip-ის შიგნიდან ნუ გაუშვებ.
+2. გახსენი "PC Pulse.exe". დაყენება არ სჭირდება.
+3. თუ Windows დაგაფრთხილებს (SmartScreen), დააჭირე "More info" და მერე "Run anyway". პროგრამას ციფრული ხელმოწერა არ აქვს.
+
+წასაშლელად წაშალე ეს საქაღალდე. თუ Windows-თან ერთად ჩართვა გაქვს არჩეული, ჯერ ხატულის მენიუში გამორთე. პარამეტრები ინახება აქ: %APPDATA%\PC Pulse
+
+წყაროები
+
+- დედამიწის სურათები: Solar System Scope, CC BY 4.0
+- IP მისამართები: ip-location-db (CC0), RouteViews და DB-IP მონაცემები, CC BY 4.0
+- ქვეყნები: world-countries, ODbL
+- შრიფტი: FiraGO, SIL OFL 1.1
+- three.js და Electron, MIT

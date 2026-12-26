@@ -1,0 +1,112 @@
+import { Hud } from './hud.js';
+import { T, setLang } from './i18n.js';
+import { Stage } from './scene/stage.js';
+
+const pulse = window.pulse;
+const $ = id => document.getElementById(id);
+
+async function main() {
+  const init = await pulse.init();
+  setLang(init.state.lang);
+  // canvas text (laptop screen, letter icons) needs the font before the first draw
+  await Promise.all(['400', '500', '600'].flatMap(w => [document.fonts.load(`${w} 20px FiraGO`, 'ა'), document.fonts.load(`${w} 20px FiraGO`, 'a1')]));
+  let state = init.state, selected = null, last = null, eco = false, hotTicks = 0;
+  const calm = () => stage.setChill(state.chill || eco);
+  const world = $('world'), stage = new Stage($('scene'), world);
+  const hud = new Hud(stage, name => pulse.action(name), sel => { selected = sel?.type === 'app' ? sel.id : null; stage.focus(sel); });
+  stage.load(init.earth).catch(e => console.error('earth textures:', e.message));
+
+  const addIcon = ({ path, url }) => { hud.icons.set(path, url); stage.orbs.addImage(path, url); };
+  init.icons.forEach(addIcon);
+  stage.setMode(state.mode); stage.morph = 1;
+  calm();
+  hud.setState(state);
+  if (!state.seenHelp) hud.help();
+
+  const resize = () => { hud.insets(); stage.resize(innerWidth, innerHeight); if (last) for (const m of Object.values(hud.m)) hud.drawMetric(m); };
+  addEventListener('resize', resize);
+  resize();
+
+  pulse.on('icon', addIcon);
+  pulse.on('state', st => { state = st; stage.setMode(st.mode); calm(); hud.setState(st); });
+  pulse.on('notice', text => hud.notice(text));
+  pulse.on('snapshot', s => {
+    if (window.pulseDebug.patch) s = window.pulseDebug.patch(s);
+    last = s;
+    stage.set(s, [T.load, T.screen(s.cpu.total)]);
+    hud.set(s);
+    // when a game needs the graphics card, step back to 30 frames
+    hotTicks = Math.max(-5, Math.min(5, hotTicks + ((s.gpu?.util ?? 0) > 92 ? 1 : -1)));
+    if (hotTicks === 5) eco = true; else if (hotTicks === -5) eco = false;
+    calm();
+  });
+
+  // ---- pointer: a drag moves the camera, a click without a drag chooses a thing
+  let idle, down = null;
+  const wake = () => { document.body.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => document.body.classList.add('idle'), 3500); };
+  wake();
+  addEventListener('pointermove', wake);
+  const target = e => {
+    const tag = e.target.closest?.('[data-sel]')?.dataset.sel;
+    if (!tag) return stage.pick(e.clientX, e.clientY);
+    const i = tag.indexOf(':');
+    return { type: tag.slice(0, i), id: tag.slice(i + 1) };
+  };
+  world.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, button: e.button, hit: target(e) }; hud.tip(); });
+  world.addEventListener('pointermove', e => {
+    if (e.buttons) { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) { down.moved = true; world.className = 'drag'; } return; }
+    const p = target(e), app = p?.type === 'app' && last?.apps.find(a => a.id === p.id);
+    stage.orbs.hovered = p?.type === 'app' ? p.id : null;
+    world.className = p && p.type !== 'star' ? 'point' : '';
+    if (app) hud.tip(e.clientX, e.clientY, app.what, T.more);
+    else if (p?.type === 'star') hud.tip(e.clientX, e.clientY, p.name, T.pid(p.pid));
+    else if (p?.type === 'globe') hud.tip(e.clientX, e.clientY, T.internet, T.all);
+    else if (p?.type === 'part') hud.tip(e.clientX, e.clientY, T.parts[p.id][0], T.more);
+    else hud.tip();
+  });
+  addEventListener('pointerup', () => { if (down && !down.moved && down.button === 0) hud.select(down.hit); down = null; world.className = ''; });
+  world.addEventListener('pointerleave', () => { stage.orbs.hovered = null; hud.tip(); });
+  world.addEventListener('contextmenu', e => e.preventDefault());
+
+  // ---- keyboard
+  const MOVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (MOVE.has(e.code)) { stage.keys.add(e.code); e.preventDefault(); }
+    else if (e.key === 'Escape') { if (!$('help').hidden) { $('help').hidden = true; pulse.action('helpSeen'); } else { hud.select(null); stage.home(); } }
+    else if (e.key === 'F11') { e.preventDefault(); pulse.action('fullscreen'); }
+    else if (e.code === 'KeyH') hud.togglePanels();
+    else if (e.code === 'KeyC') pulse.action('chill');
+    else if (/^(Digit|Numpad)[123]$/.test(e.code)) pulse.action(`mode:${Object.keys(T.modes)[e.code.at(-1) - 1]}`);
+    else if ((e.key === 'Enter' || e.key === ' ') && document.activeElement?.dataset.sel) { e.preventDefault(); hud.select(target({ target: document.activeElement })); }
+  });
+  addEventListener('keyup', e => stage.keys.delete(e.code));
+  addEventListener('blur', () => stage.keys.clear());
+
+  // ---- frames
+  let prev = performance.now(), slow = 0, meter = { n: 0, at: prev, cost: 0 };
+  const loop = now => {
+    requestAnimationFrame(loop);
+    const cap = eco || state.chill ? 30 : 60, dt = now - prev;
+    if (dt < 800 / cap) return; // 0.8 of a frame: lands on the nearest step of 60, 120 and 144 Hz monitors
+    prev = now;
+    const a = performance.now();
+    stage.frame(Math.min(0.1, dt / 1000), selected);
+    hud.frame();
+    meter.cost += performance.now() - a;
+    meter.n++;
+    if (now - meter.at > 2000) {
+      const fps = meter.n / (now - meter.at) * 1000;
+      window.pulseDebug.fps = Math.round(fps);
+      window.pulseDebug.cost = +(meter.cost / meter.n).toFixed(2);
+      // weaker graphics: lower the resolution of the scene, text stays sharp
+      slow = fps < cap * 0.75 && now - meter.at < 3000 ? slow + 1 : 0;
+      if (slow >= 3 && stage.quality > 0.6) { stage.quality -= 0.15; slow = 0; resize(); }
+      meter = { n: 0, at: now, cost: 0 };
+    }
+  };
+  window.pulseDebug = { stage, hud, patch: null };
+  requestAnimationFrame(loop);
+}
+
+main().catch(e => { console.error(e.stack); $('h-title').textContent = T.failed; $('h-text').textContent = e.message; });

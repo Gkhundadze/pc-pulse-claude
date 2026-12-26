@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:">
+<title>PC Pulse</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="world"><canvas id="scene" aria-hidden="true"></canvas><div id="labels"></div></div>
+
+<aside id="left" class="panel">
+  <div id="health" aria-live="polite"><h1 id="h-title"></h1><p id="h-text"></p></div>
+  <h2 id="t-legend"></h2><div id="legend"></div>
+  <h2 id="t-figures"></h2><div id="figures"></div>
+  <div id="exact"><p></p><button></button></div>
+</aside>
+
+<aside id="side" class="panel">
+  <div id="feed"><h2 id="t-now"></h2><ol id="story"></ol></div>
+  <div id="detail" hidden></div>
+</aside>
+
+<section id="metrics"></section>
+<nav id="bar"></nav>
+<div id="hello" role="status"></div>
+<div id="tip" role="tooltip" hidden></div>
+<div id="notice" role="status" hidden></div>
+<div id="help" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
