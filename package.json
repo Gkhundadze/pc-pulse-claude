@@ -2,7 +2,7 @@
   "name": "pc-pulse",
   "productName": "PC Pulse",
   "version": "3.0.0",
-  "description": "კომპიუტერის მაჯისცემა: რეალურ დროში ანიმირებული 3D მონიტორი Windows-ისთვის",
+  "description": "Real-time animated 3D monitor of your computer for Windows",
   "main": "src/main/main.js",
   "private": true,
   "license": "MIT",

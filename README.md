@@ -1,24 +1,26 @@
 # PC Pulse
 
-შენი კომპიუტერი შიგნიდან, რეალურ დროში: ცენტრში ლეპტოპი დგას, ირგვლივ პროგრამები, უკან კი დედამიწა, რომელიც ინტერნეტია. ყველა მოძრავი ნაწილაკი ნამდვილ გაზომვას აჩვენებს.
+Your computer from the inside, in real time. A laptop stands in the centre, the running programs float around it, and the Earth behind it is the internet. The streams between them are driven by live measurements.
 
-## მზა ვერსიის გაშვება (პორტატული)
+## Run the ready-made version (portable)
 
-1. ამ რეპოს [Releases](../../releases/latest) გვერდიდან ჩამოტვირთე `PC-Pulse-…-win-x64-portable.zip`.
-2. ამოალაგე მთელი საქაღალდე.
-3. გახსენი `PC Pulse.exe`. დაყენება არ სჭირდება.
+1. Download `PC-Pulse-…-win-x64-portable.zip` from the [Releases](../../releases/latest) page.
+2. Extract the whole folder.
+3. Open `PC Pulse.exe`. There is nothing to install.
 
-საჭიროა Windows 10 ან 11, 64 ბიტი. პროგრამას ციფრული ხელმოწერა არ აქვს, ამიტომ პირველ გაშვებაზე Windows-მა შეიძლება გაგაფრთხილოს: დააჭირე „More info“ და მერე „Run anyway“.
+You need 64-bit Windows 10 or 11. The app is not code-signed, so Windows may show a warning the first time: click "More info", then "Run anyway".
 
-## დეველოპმენტ რეჟიმში გაშვება
+The interface starts in Georgian. To switch to English, move the mouse and click `EN` in the top bar.
 
-საჭიროა:
+## Run in development mode
 
-- Windows 10 ან 11, 64 ბიტი
-- [Node.js](https://nodejs.org) 22.12 ან უფრო ახალი
+You need:
+
+- 64-bit Windows 10 or 11
+- [Node.js](https://nodejs.org) 22.12 or newer
 - [Git](https://git-scm.com)
 
-C#-ის კომპილატორი ცალკე არ გჭირდება, Windows-ს თან მოჰყვება.
+There is no C# compiler to install: the build uses the one that ships with Windows.
 
 ```
 git clone https://github.com/Gkhundadze/pc-pulse-claude.git
@@ -28,65 +30,65 @@ npm run build
 npm start
 ```
 
-თუ მზა ვერსია ღიაა, ჯერ დახურე: ორივე ერთსა და იმავე პარამეტრებს იყენებს და ერთდროულად მხოლოდ ერთი ეშვება.
+Close the ready-made version first. Both share the same settings, and only one can run at a time.
 
-| ბრძანება | რას აკეთებს |
+| Command | What it does |
 |---|---|
-| `npm run build` | ყველაფერს აწყობს: C# შემგროვებელს, IP ბაზას, ინტერფეისს |
-| `npm run app` | მხოლოდ ინტერფეისს აწყობს (`src/renderer`-ის შეცვლის შემდეგ) |
-| `npm start` | აპლიკაციას უშვებს |
-| `npm test` | ტესტები |
-| `npm run package` | მზა ვერსია: `release\PC Pulse-win32-x64` და პორტატული zip |
+| `npm run build` | Builds everything: the C# collector, the IP database and the interface |
+| `npm run app` | Builds only the interface (after a change in `src/renderer`) |
+| `npm start` | Starts the app |
+| `npm test` | Runs the tests |
+| `npm run package` | Makes the ready-made version: `release\PC Pulse-win32-x64` and the portable zip |
 
-სად რა არის:
+Where things are:
 
-- `collector/` აგროვებს მონაცემებს (C#)
-- `src/main/` აჯგუფებს მათ პროგრამებად და ამბავს ჰყვება
-- `src/renderer/` ხატავს (Three.js)
-- `scripts/` აწყობის სკრიპტებია
+- `collector/` gathers the measurements (C#)
+- `src/main/` groups them into programs and writes the activity feed
+- `src/renderer/` draws the scene (Three.js)
+- `scripts/` holds the build scripts
 
-## მართვა
+## Controls
 
-| მოქმედება | რას აკეთებს |
+| Action | What it does |
 |---|---|
-| მაუსის მარცხენა ღილაკი და გადაწევა | ხედის ტრიალი |
-| მარჯვენა ღილაკი და გადაწევა | გადაადგილება |
-| გორგოლაჭი | მიახლოება და დაშორება |
-| `W A S D`, `Q E`, ისრები | სივრცეში სიარული, ქვემოთ და ზემოთ |
-| დაჭერა ნივთზე | კამერა მიფრინდება და დეტალებს გაჩვენებს |
-| `Esc` | საწყისი ხედი |
-| `1` `2` `3` | ანიმაცია: მაგისტრალი, გალაქტიკა, მიკროსქემა |
-| `C` | ჩილ რეჟიმი |
-| `H` | პანელების დამალვა |
-| `F11` | მთელი ეკრანი ან ფანჯარა |
+| Drag with the left mouse button | Turn the view |
+| Drag with the right mouse button | Slide the view |
+| Mouse wheel | Move closer or further away |
+| `W A S D`, `Q E`, arrow keys | Move through the scene; `Q` and `E` go down and up |
+| Click on an object | Fly to it and show its details |
+| `Esc` | Back to the starting view |
+| `1` `2` `3` | Animation: Highway, Galaxy, Circuit |
+| `C` | Chill mode |
+| `H` | Hide the panels |
+| `F11` | Full screen or window |
 
-ზედა ზოლი მაუსის გაძვრისას ჩნდება: სამი ანიმაცია, დახმარება, საწყისი ხედი, ჩილ რეჟიმი, ავტომატური შემოვლა, პანელები, ენა (ქართული და ინგლისური), მონიტორი, მთელი ეკრანი, ჩაკეცვა, გამოსვლა. ანიმაცია და ჩილ რეჟიმი სისტემური ხატულის მენიუშიც არის.
+The top bar appears when you move the mouse. It has the three animations, help, starting view, chill mode, automatic orbit, panels, language (Georgian and English), monitor, full screen, minimise and quit. The animations and chill mode are also in the tray icon menu.
 
-## სამი ანიმაცია
+## Three animations
 
-ლეპტოპის ირგვლივ ერთი წრიული გზაა. მონაცემები მასზე გადადის და თავის გასასვლელთან ჩამოდის, ამიტომ ხაზები თითქმის აღარ იკვეთება.
+There is one ring road around the laptop. Data joins it and leaves at its own exit, so the lines hardly ever cross.
 
-- **მაგისტრალი:** მინის მილები, შიგნით ფიგურები მოძრაობს.
-- **გალაქტიკა:** ვარსკვლავური მტვერი. რაც უფრო ხშირია, მით მეტია მონაცემი.
-- **მიკროსქემა:** ნეონის ბილიკები იატაკზე და სინათლის კედლები.
+- **Highway:** glass pipes with figures moving inside.
+- **Galaxy:** star dust. The denser the dust, the more data there is.
+- **Circuit:** neon traces on the floor and walls of light.
 
-თუ მონაცემი ძალიან ბევრია, ფიგურების რაოდენობა იზღუდება, რომ სურათი არ აირიოს. ზუსტი რიცხვები პანელებზეა.
+When there is a lot of data, the number of figures is capped to keep the picture readable. The panels show the actual numbers.
 
-**ჩილ რეჟიმი** წამში 30 კადრს ხატავს, დაბალი გარჩევადობით, ანარეკლის გარეშე და ნაკლები ნაწილაკით. თუ ვიდეობარათი 92%-ზე მეტად დაიტვირთა, აპლიკაცია დროებით თვითონ გადადის მასზე.
+**Chill mode** draws about 30 frames a second at a lower resolution, without reflections and with fewer particles. If the graphics card stays above 92% load, the app switches to it by itself for as long as that lasts.
 
-## რა არის ზუსტი და რა დაახლოებითი
+## What is exact and what is estimated
 
-- **ზუსტია:** პროცესორი, მეხსიერება, ვიდეობარათი, დისკისა და ქსელის საერთო სიჩქარე, პაკეტების რაოდენობა, Wi-Fi სიგნალი, კავშირების სია.
-- **დაახლოებითია (`≈`):** რომელ პროგრამას რამდენი ტრაფიკი ან დისკი მიაქვს. ადმინისტრატორის უფლების გარეშე Windows ამას არ ამბობს. „ზუსტი რეჟიმი“ ამ უფლებას ითხოვს და ნამდვილ ციფრებს იღებს.
-- **ქვეყანა და კომპანია** IP მისამართით დგინდება, ჩაშენებული ბაზიდან. შეიძლება შეცდეს.
-- **სქემატურია:** როუტერის ადგილი და შესახედაობა, ლეპტოპის ნაწილების განლაგება.
+- **Exact:** processor, memory, graphics card, total disk and network speed, packet counts, Wi-Fi signal, the list of connections.
+- **Estimated (`≈`):** how much traffic or disk activity belongs to each program. Windows does not tell this without administrator rights. "Exact mode" asks for those rights and reads the real numbers.
+- **Country and company** come from the IP address, using a built-in database. They can be wrong.
+- **Schematic:** the place and look of the router, and the layout of the laptop's parts.
 
-აპლიკაცია არაფერს აგზავნის ინტერნეტში. პაკეტების შიგთავსს არ კითხულობს, Wi-Fi-ს სახელსაც არა.
+The app sends nothing to the internet. It does not read the contents of packets or the name of your Wi-Fi network.
 
-## წყაროები
+## Credits
 
-- დედამიწის სურათები: Solar System Scope, CC BY 4.0
-- IP მისამართები: ip-location-db (CC0), RouteViews და DB-IP მონაცემები, CC BY 4.0
-- ქვეყნები: world-countries, ODbL
-- შრიფტი: FiraGO, SIL OFL 1.1
-- three.js და Electron, MIT
+- Earth images: Solar System Scope, CC BY 4.0
+- IP addresses: ip-location-db (CC0), RouteViews and DB-IP data, CC BY 4.0
+- Countries: world-countries, ODbL
+- Font: FiraGO, SIL OFL 1.1
+- three.js and Electron, MIT

@@ -1,15 +1,17 @@
-PC Pulse, პორტატული ვერსია (Windows 10 და 11, 64 ბიტი)
+PC Pulse, portable version (64-bit Windows 10 and 11)
 
-1. ამოალაგე მთელი საქაღალდე zip-იდან. zip-ის შიგნიდან ნუ გაუშვებ.
-2. გახსენი "PC Pulse.exe". დაყენება არ სჭირდება.
-3. თუ Windows დაგაფრთხილებს (SmartScreen), დააჭირე "More info" და მერე "Run anyway". პროგრამას ციფრული ხელმოწერა არ აქვს.
+1. Extract the whole folder from the zip. Do not run the app from inside the zip.
+2. Open "PC Pulse.exe". There is nothing to install.
+3. If Windows shows a warning (SmartScreen), click "More info", then "Run anyway". The app is not code-signed.
 
-წასაშლელად წაშალე ეს საქაღალდე. თუ Windows-თან ერთად ჩართვა გაქვს არჩეული, ჯერ ხატულის მენიუში გამორთე. პარამეტრები ინახება აქ: %APPDATA%\PC Pulse
+The interface starts in Georgian. To switch to English, move the mouse and click "EN" in the top bar.
 
-წყაროები
+To remove the app, delete this folder. If you turned on "Start with Windows", turn it off in the tray icon menu first. Settings are kept in %APPDATA%\PC Pulse
 
-- დედამიწის სურათები: Solar System Scope, CC BY 4.0
-- IP მისამართები: ip-location-db (CC0), RouteViews და DB-IP მონაცემები, CC BY 4.0
-- ქვეყნები: world-countries, ODbL
-- შრიფტი: FiraGO, SIL OFL 1.1
-- three.js და Electron, MIT
+Credits
+
+- Earth images: Solar System Scope, CC BY 4.0
+- IP addresses: ip-location-db (CC0), RouteViews and DB-IP data, CC BY 4.0
+- Countries: world-countries, ODbL
+- Font: FiraGO, SIL OFL 1.1
+- three.js and Electron, MIT
