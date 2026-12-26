@@ -2,6 +2,8 @@
 
 Your computer from the inside, in real time. A laptop stands in the centre, the running programs float around it, and the Earth behind it is the internet. The streams between them are driven by live measurements.
 
+Every program has its own colour and its own stream. You can follow it from the program through the network card, the router and your internet provider to the country of the server.
+
 ## Run the ready-made version (portable)
 
 1. Download `PC-Pulse-…-win-x64-portable.zip` from the [Releases](../../releases/latest) page.
@@ -64,9 +66,16 @@ Where things are:
 
 The top bar appears when you move the mouse. It has the three animations, help, starting view, chill mode, automatic orbit, panels, language (Georgian and English), monitor, full screen, minimise and quit. The animations and chill mode are also in the tray icon menu.
 
+## What you see
+
+- **Streams:** a packet keeps the colour of its program all the way. Comets come in, arrows go out. The brighter and thicker the line, the more traffic it carries. Click on a program, or point at its row in the right panel, to single out its stream.
+- **Stations:** the network card, the router and the provider each have one port per program. A port flashes when a packet of that program passes.
+- **Who is doing what:** in the right panel every program keeps its own row, and only the words and the number in it change. Warnings stay at the bottom until their reason is gone.
+- Programs that are not on the screen share one grey line.
+
 ## Three animations
 
-There is one ring road around the laptop. Data joins it and leaves at its own exit, so the lines hardly ever cross.
+There is one ring road around the laptop. Data joins it and leaves at its own exit, and every program has its own lane.
 
 - **Highway:** glass pipes with figures moving inside.
 - **Galaxy:** star dust. The denser the dust, the more data there is.
@@ -81,9 +90,10 @@ When there is a lot of data, the number of figures is capped to keep the picture
 - **Exact:** processor, memory, graphics card, total disk and network speed, packet counts, Wi-Fi signal, the list of connections.
 - **Estimated (`≈`):** how much traffic or disk activity belongs to each program. Windows does not tell this without administrator rights. "Exact mode" asks for those rights and reads the real numbers.
 - **Country and company** come from the IP address, using a built-in database. They can be wrong.
-- **Schematic:** the place and look of the router, and the layout of the laptop's parts.
+- **Provider:** the first public address on the way out, looked up in the same database. If it cannot be found, the station has no name and stands in the country set in Windows.
+- **Schematic:** the place and look of the router, the layout of the laptop's parts, and the exact spot of the provider and the servers. They are drawn in the middle of their country.
 
-The app sends nothing to the internet. It does not read the contents of packets or the name of your Wi-Fi network.
+The app collects nothing and has no server of its own. To find the provider it sends a few empty ping packets towards a server your computer is already connected to, every 10 minutes and more often until it has an answer. They normally go no further than the provider. It does not read the contents of packets or the name of your Wi-Fi network.
 
 ## Credits
 

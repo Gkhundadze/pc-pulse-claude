@@ -1,4 +1,5 @@
 'use strict';
+const { isPrivate } = require('./geo');
 const { APPS, FOLLOW_PARENT, ALIAS, WINDOWS_GROUP, SELF_GROUP, both, unknown } = require('./catalog');
 
 const LOCAL = { ka: 'შენი სახლის ქსელი', en: 'Your home network' };
@@ -23,6 +24,8 @@ class Model {
     this.host = null;
     this.ticks = 0;
     this.lang = 'ka';
+    this.route = [];            // first steps on the way out: [address, milliseconds]
+    this.region = null;         // country set in Windows, used until the provider is known
   }
 
   ingest(m) {
@@ -36,6 +39,7 @@ class Model {
           this.services.get(pid).push(display);
         }
         break;
+      case 'route': this.route = m.hops; break;
       case 'dns': for (const [ip, host] of Object.entries(m.map)) this.dns.set(ip, host); break;
       case 'exact': this.exact = m; this.exactAt = Date.now(); break;
     }
@@ -99,7 +103,7 @@ class Model {
     return {
       exact: !!exact, host: this.host, cpu: t.cpu, mem: t.mem, disk: t.disk, net: t.net, gpu: pickGpu(t.gpu), battery: t.battery ?? null, uptime: t.uptime, input: t.idle < 1500,
       apps, stars, conns, processCount: t.procs.length, groupCount: g.size, groups: g,
-      countries: this.countries(apps), top: top(g),
+      countries: this.countries(apps), provider: this.provider(), top: top(g),
     };
   }
 
@@ -216,6 +220,16 @@ class Model {
     }
     for (const pid of x.pids) if (this.info.get(pid)?.path) return this.info.get(pid).path;
     return null;
+  }
+
+  // The first public address on the way out belongs to the company that provides the connection.
+  provider() {
+    const step = this.route.find(([ip]) => !isPrivate(ip)), geo = step && this.geo.lookup(step[0]);
+    const cc = [geo?.cc, this.region].find(c => c && this.geo.centers[c]) ?? null;
+    return {
+      name: geo?.org ?? null, cc, country: cc && this.geo.countryName(cc, this.lang), at: cc ? this.geo.centers[cc] : [46, 9],
+      ms: step?.[1] ?? null, routerMs: this.route[0] && isPrivate(this.route[0][0]) ? this.route[0][1] : null,
+    };
   }
 
   countries(apps) {

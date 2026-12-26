@@ -1,5 +1,6 @@
 import { Hud } from './hud.js';
 import { T, setLang } from './i18n.js';
+import { dress } from './palette.js';
 import { Stage } from './scene/stage.js';
 
 const pulse = window.pulse;
@@ -10,10 +11,10 @@ async function main() {
   setLang(init.state.lang);
   // canvas text (laptop screen, letter icons) needs the font before the first draw
   await Promise.all(['400', '500', '600'].flatMap(w => [document.fonts.load(`${w} 20px FiraGO`, 'ა'), document.fonts.load(`${w} 20px FiraGO`, 'a1')]));
-  let state = init.state, selected = null, last = null, eco = false, hotTicks = 0;
+  let state = init.state, selected = null, spot = null, last = null, eco = false, hotTicks = 0;
   const calm = () => stage.setChill(state.chill || eco);
   const world = $('world'), stage = new Stage($('scene'), world);
-  const hud = new Hud(stage, name => pulse.action(name), sel => { selected = sel?.type === 'app' ? sel.id : null; stage.focus(sel); });
+  const hud = new Hud(stage, name => pulse.action(name), sel => { selected = sel?.type === 'app' ? sel.id : null; stage.focus(sel); }, id => { spot = id; stage.orbs.hovered = id; });
   stage.load(init.earth).catch(e => console.error('earth textures:', e.message));
 
   const addIcon = ({ path, url }) => { hud.icons.set(path, url); stage.orbs.addImage(path, url); };
@@ -33,6 +34,7 @@ async function main() {
   pulse.on('snapshot', s => {
     if (window.pulseDebug.patch) s = window.pulseDebug.patch(s);
     last = s;
+    dress(s.apps);
     stage.set(s, [T.load, T.screen(s.cpu.total)]);
     hud.set(s);
     // when a game needs the graphics card, step back to 30 frames
@@ -91,7 +93,7 @@ async function main() {
     if (dt < 800 / cap) return; // 0.8 of a frame: lands on the nearest step of 60, 120 and 144 Hz monitors
     prev = now;
     const a = performance.now();
-    stage.frame(Math.min(0.1, dt / 1000), selected);
+    stage.frame(Math.min(0.1, dt / 1000), selected ?? spot); // pointing at a row singles out the line of that program
     hud.frame();
     meter.cost += performance.now() - a;
     meter.n++;

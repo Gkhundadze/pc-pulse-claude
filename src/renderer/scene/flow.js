@@ -6,9 +6,10 @@ import { N } from './routes.js';
 
 // Reads a road out of the shared texture (see routes.js).
 const ROAD = /* glsl */`
-uniform sampler2D uRoute;
+uniform sampler2D uRoute; uniform mat4 uGlobe;
 vec3 road(float row, float s){ float x = clamp(s, 0., 1.) * ${(N - 1).toFixed(1)}, i = min(floor(x), ${(N - 2).toFixed(1)}); int r = int(row + .5);
-  return mix(texelFetch(uRoute, ivec2(int(i), r), 0).xyz, texelFetch(uRoute, ivec2(int(i) + 1, r), 0).xyz, x - i); }
+  vec4 p = mix(texelFetch(uRoute, ivec2(int(i), r), 0), texelFetch(uRoute, ivec2(int(i) + 1, r), 0), x - i);
+  return p.w > .5 ? (uGlobe * vec4(p.xyz, 1.)).xyz : p.xyz; }
 vec4 roadMeta(float row){ return texelFetch(uRoute, ivec2(${N}, int(row + .5)), 0); }   // x: brightness, y: length
 vec3 heading(float row, float s, float d){ return normalize(road(row, s + d) - road(row, s - d) + vec3(1e-5)); }
 void frame(vec3 dir, out vec3 side, out vec3 up){ side = normalize(cross(dir, vec3(.013, 1., .021))); up = cross(side, dir); }
@@ -185,7 +186,7 @@ const dust = () => new THREE.ShaderMaterial({
       float open = smoothstep(0., .16, t) * (1. - smoothstep(.86, 1., t)), x = t * m.y;
       vec2 o = aLane.xy * aLane.z * mix(.18, 1., open);
       // strands: grains of one stream twist around each other like silk
-      float a = x * .55 + aLane.w; o = mat2(cos(a), -sin(a), sin(a), cos(a)) * o;
+      float a = aLane.w < -.5 ? 0. : x * .55 + aLane.w; o = mat2(cos(a), -sin(a), sin(a), cos(a)) * o;
       p += side * o.x + up * o.y * .55;
       p += vec3(sin(p.z * 1.7 + uTime * .5 + s * 3.), sin(p.x * 1.3 + uTime * .4 + s * 5.) * .6, sin(p.x * 1.6 - uTime * .45 + s * 4.)) * .10 * open;
       vec4 q = viewMatrix * vec4(p, 1.);
@@ -204,7 +205,7 @@ const arrow = () => mergeGeometries([new THREE.ConeGeometry(0.85, 1.3, 20).trans
 export class FlowField {
   constructor(routes) {
     this.group = new THREE.Group();
-    this.u = { uTime: { value: 0 }, uAspect: { value: 1 }, uPx: { value: 1000 }, uWall: { value: 0 }, uRoute: { value: routes.tex } };
+    this.u = { uTime: { value: 0 }, uAspect: { value: 1 }, uPx: { value: 1000 }, uWall: { value: 0 }, uRoute: { value: routes.tex }, uGlobe: { value: routes.globe } };
     const add = (g, m, max, points) => { const e = new Emitter(g, m, max, this.u, points); this.group.add(e.mesh); return e; };
     this.kinds = {
       down: add(quad(), sprite('vec2 q = vUv; float r2 = dot(q, q); core = exp(-r2 * 16.); a = exp(-r2 * 4.) * .55 * smoothstep(1., .6, sqrt(r2));'), 1600),
@@ -271,7 +272,7 @@ export class Fireworks {
 const SEG = 120, SIDES = 12, TS = 16;
 // One mesh, three looks: glass pipe, beam of light, printed trace. uLook holds the share of each.
 export class Pipes {
-  constructor(routes, max = 72) {
+  constructor(routes, max = 190) {
     this.max = max;
     const pos = [], idx = [];
     for (let i = 0; i <= SEG; i++) for (let j = 0; j <= SIDES; j++) pos.push(i / SEG, j / SIDES * Math.PI * 2, 0);
@@ -284,25 +285,26 @@ export class Pipes {
     this.ib.setUsage(THREE.DynamicDrawUsage);
     ['aA', 'aGlass', 'aLight', 'aB'].forEach((n, i) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(this.ib, 4, i * 4)));
     g.instanceCount = 0;
-    this.u = { uTime: { value: 0 }, uLook: { value: new THREE.Vector3(1, 0, 0) }, uRoute: { value: routes.tex } };
+    this.u = { uTime: { value: 0 }, uLook: { value: new THREE.Vector3(1, 0, 0) }, uRoute: { value: routes.tex }, uGlobe: { value: routes.globe } };
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
       uniforms: this.u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */`${ROAD}
-        attribute vec4 aA, aGlass, aLight, aB; // row, radius, power, speed | glass colour, in the air | light colour, closed | -
-        uniform vec3 uLook; varying vec3 vN, vV, vGlass, vLight, vLook; varying float vX, vA, vPower, vEnds, vSpeed;
+        attribute vec4 aA, aGlass, aLight, aB; // row, radius, power, speed | glass colour, 1: in the air, 2: fibre | light colour, closed | sideways, up
+        uniform vec3 uLook; varying vec3 vN, vV, vGlass, vLight, vLook; varying float vX, vA, vPower, vEnds, vSpeed, vFibre;
         void main(){
           vec4 m = roadMeta(aA.x); float s = position.x, a = position.y;
-          vec3 look = mix(uLook, vec3(.0, 1., .0), aGlass.w * uLook.z), side, up; // nothing is printed in the air: a beam instead
+          vFibre = step(1.5, aGlass.w);
+          vec3 look = vFibre > .5 ? vec3(1., 0., 0.) : mix(uLook, vec3(.0, 1., .0), aGlass.w * uLook.z), side, up; // nothing is printed in the air: a beam instead
           frame(heading(aA.x, s, .008), side, up);
           vec3 r = side * cos(a) * mix(1., 1.25, look.z) + up * sin(a) * mix(1., .05, look.z);
-          vec3 p = road(aA.x, s) + r * aA.y * mix(1., 1.35, look.y);
+          vec3 p = road(aA.x, s) + r * aA.y * mix(1., 1.35, look.y) + (side * aB.x + up * aB.y) * smoothstep(0., .04, s) * (1. - smoothstep(.96, 1., s));
           vN = normalize(mix(side * cos(a) + up * sin(a), up, look.z)); vV = cameraPosition - p;
           vGlass = aGlass.rgb * m.x; vLight = aLight.rgb * m.x; vLook = look; vX = s * m.y; vA = a; vPower = aA.z; vSpeed = aA.w;
           vEnds = aLight.w > .5 ? 1. : smoothstep(0., .03, s) * (1. - smoothstep(.97, 1., s));
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
         }`,
       fragmentShader: /* glsl */`
-        uniform float uTime; varying vec3 vN, vV, vGlass, vLight, vLook; varying float vX, vA, vPower, vEnds, vSpeed;
+        uniform float uTime; varying vec3 vN, vV, vGlass, vLight, vLook; varying float vX, vA, vPower, vEnds, vSpeed, vFibre;
         void main(){
           vec3 n = normalize(vN), v = normalize(vV); float c = abs(dot(n, v)), f = pow(clamp(1. - c, 0., 1.), 2.2);
           float run = pow(clamp(.5 + .5 * sin(vX * 1.9 - uTime * vSpeed * 1.9), 0., 1.), 10.);
@@ -312,6 +314,9 @@ export class Pipes {
           float l = cos(vA), lines = exp(-pow(l * 12., 2.)) + exp(-pow((abs(l) - .62) * 14., 2.)) * .8, edge = exp(-pow((abs(l) - .97) * 30., 2.)) * .35;
           vec3 trace = mix(vGlass, vLight, .55) * (lines * (.13 + vPower * .22) + edge * .5 + .02) + vLight * run * vPower * (lines + .12) * .32;
           trace *= step(0., sin(vA));                                                    // the lower half of a flat trace would double it
+          if (vFibre > .5) { // the line of one program: light inside a thin glass thread
+            float go = pow(clamp(.5 + .5 * sin(vX * 1.25 - uTime * vSpeed * 1.25), 0., 1.), 14.);
+            gl_FragColor = vec4(vGlass * (f * .35 + (.20 + c * .55) * vPower + go * vPower * (.3 + c)) + vec3(.7, .9, 1.) * spec * .15 * min(1., vPower * 3.), 1.); return; }
           gl_FragColor = vec4((glass * vLook.x + beam * vLook.y + trace * vLook.z) * vEnds, 1.);
         }`,
     }));
@@ -320,12 +325,13 @@ export class Pipes {
     this.n = 0;
   }
   begin() { this.n = 0; }
-  add(row, radius, power, speed, glass, light, air = 0, closed = 0) {
+  add(row, radius, power, speed, glass, light, air = 0, closed = 0, x = 0, y = 0) {
     if (this.n >= this.max) return;
     const o = this.n++ * TS, d = this.data;
     d[o] = row; d[o + 1] = radius; d[o + 2] = power; d[o + 3] = speed;
     d[o + 4] = glass.r; d[o + 5] = glass.g; d[o + 6] = glass.b; d[o + 7] = air;
     d[o + 8] = light.r; d[o + 9] = light.g; d[o + 10] = light.b; d[o + 11] = closed;
+    d[o + 12] = x; d[o + 13] = y;
   }
   end() { this.geo.instanceCount = this.n; this.ib.needsUpdate = true; }
 }

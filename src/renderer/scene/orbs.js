@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BODY, RGB } from '../palette.js';
+import { RGB, tintOf } from '../palette.js';
 
 // Seats around the laptop: 0-3 left (back to front), 4 front, 5-8 right (front to back).
 const SEATS = [
@@ -87,7 +87,7 @@ function tex(src) {
 class Orb {
   constructor(app, beam) {
     this.id = app.id;
-    this.color = BODY[app.kindId] ?? BODY.app;
+    this.color = tintOf(app.id);
     this.spins = SPINS.has(app.kindId);
     this.group = new THREE.Group();
     this.scale = 0;

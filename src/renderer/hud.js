@@ -1,4 +1,5 @@
-import { FLOWS, HEX } from './palette.js';
+import { Board } from './board.js';
+import { FLOWS, HEX, hexOf } from './palette.js';
 import { h, icon } from './format.js';
 import { LANG, T, setLang } from './i18n.js';
 import { activity } from './scene/stage.js';
@@ -6,7 +7,7 @@ import { activity } from './scene/stage.js';
 const $ = id => document.getElementById(id);
 const HISTORY = 120; // seconds
 const LINE = { ...HEX, gpu: '#9484f0', disk: HEX.read };
-const PARTS = ['cpu', 'ram', 'gpu', 'disk', 'net', 'router', 'cable'];
+const PARTS = ['cpu', 'ram', 'gpu', 'disk', 'net', 'router', 'provider', 'cable'];
 const mainCard = s => s.net.cards.find(c => c.name === s.net.name);
 
 const LEGEND = {
@@ -28,10 +29,11 @@ const METRICS = [
 ];
 
 export class Hud {
-  constructor(stage, action, onSelect) {
-    Object.assign(this, { stage, action, onSelect, sel: null, story: [], icons: new Map(), labels: new Map(), places: new Map(), caps: new Map(), bare: false });
+  constructor(stage, action, onSelect, onHover) {
+    Object.assign(this, { stage, action, onSelect, sel: null, icons: new Map(), labels: new Map(), places: new Map(), caps: new Map(), tags: new Map(), bare: false });
     this.hist = Object.fromEntries(METRICS.map(m => [m.id, m.series.map(() => [])]));
     $('exact').lastElementChild.addEventListener('click', () => this.action('exact'));
+    this.board = new Board($('board'), $('notes'), { select: sel => this.select(sel), hover: onHover });
     this.build();
   }
 
@@ -56,12 +58,9 @@ export class Hud {
     }));
 
     for (const [, el] of this.partLabels ?? []) el.remove();
-    this.wifiTag?.remove();
     this.partLabels = PARTS.map(id => { const el = h('button', { class: 'part', 'data-sel': `part:${id}` }, T.parts[id][0]); $('labels').append(el); return [id, el]; });
-    this.wifiTag = h('div', { class: 'cap' }, icon('net'), document.createTextNode(''));
-    $('labels').append(this.wifiTag);
-    for (const l of [...this.labels.values(), ...this.places.values(), ...this.caps.values()]) (l.el ?? l).remove();
-    this.labels.clear(); this.places.clear(); this.caps.clear();
+    for (const l of [...this.labels.values(), ...this.places.values(), ...this.caps.values(), ...this.tags.values()]) (l.el ?? l).remove();
+    this.labels.clear(); this.places.clear(); this.caps.clear(); this.tags.clear();
 
     this.btn = {};
     this.modes = Object.keys(T.modes).map((m, i) => h('button', { class: 'mode', 'data-mode': m, title: `${T.modes[m][1]} (${i + 1})`, onclick: () => this.action(`mode:${m}`) }, icon(m), T.modes[m][0]));
@@ -78,7 +77,6 @@ export class Hud {
     b('minimize', 'min', () => this.action('minimize'));
     b('quit', 'close', () => this.action('quit'));
     if (this.stage.controls.autoRotate) this.btn.orbit.setAttribute('aria-pressed', true);
-    this.renderStory();
     if (!$('help').hidden) this.help();
   }
 
@@ -141,19 +139,9 @@ export class Hud {
       if (!repaint) m.series.forEach(([, f], i) => { const a = this.hist[m.id][i]; a.push(f(s)); if (a.length > HISTORY) a.shift(); });
       this.drawMetric(this.m[m.id]);
     }
-    if (s.story.length) { this.story.unshift(...s.story); this.story.length = Math.min(this.story.length, 10); this.renderStory(); }
+    this.board.set(s, repaint);
     this.syncLabels(s);
     if (this.sel) this.renderDetail();
-  }
-
-  renderStory() {
-    const old = new Map([...$('story').children].map(li => [li.dataset.key, li]));
-    $('story').replaceChildren(...this.story.map(e => {
-      const key = `${e.id}${LANG}`;
-      if (old.has(key)) return old.get(key);
-      const d = new Date(e.at), t = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-      return h('li', { 'data-key': key }, icon(e.tone === 'warn' ? 'warn' : e.type === 'ram' ? 'hex' : e.type), h('div', {}, h('b', {}, e.title[LANG]), h('time', {}, t), h('p', {}, e.text[LANG])));
-    }));
   }
 
   drawMetric(o) {
@@ -211,9 +199,11 @@ export class Hud {
     for (const [cc, p] of this.places) if (!want.has(cc)) { p.remove(); this.places.delete(cc); }
     for (const [cc, c] of want) {
       let p = this.places.get(cc);
-      if (!p) { p = h('div', { class: 'place gone' }, h('b', {}), h('span', {})); box.append(p); this.places.set(cc, p); }
-      p.firstChild.textContent = c.name;
-      p.lastChild.textContent = c.orgs.join(', ');
+      if (!p) { p = h('div', { class: 'place gone' }, h('b', {}), h('span', {}), h('div', { class: 'dots' })); box.append(p); this.places.set(cc, p); }
+      p.children[0].textContent = c.name;
+      p.children[1].textContent = c.orgs.join(', ');
+      const who = s.apps.filter(a => a.hosts.some(x => x.cc === cc)).map(a => hexOf(a.id)); // whose lines end here
+      if (p.who !== who.join()) { p.who = who.join(); p.children[2].replaceChildren(...who.map(hex => { const d = h('i', {}); d.style.background = hex; return d; })); }
     }
 
     const keys = new Set(this.stage.captions.map(st => st.key));
@@ -225,9 +215,23 @@ export class Hud {
       const f = T.cap[st.kind];
       c.t.data = `${s.apps.find(a => a.id === st.app)?.title ?? ''}: ${typeof f === 'function' ? f(st.v) : f}`;
     }
+    // name tags on the lines between the router and the provider
+    const tags = this.stage.threads.tags, live = new Set(tags.map(t => t.id));
+    for (const [id, t] of this.tags) if (!live.has(id)) { t.el.remove(); this.tags.delete(id); }
+    for (const t of tags) {
+      let o = this.tags.get(t.id);
+      if (!o) { o = { b: h('b', {}), v: h('span', {}) }; o.el = h('button', { class: 'tag gone', 'data-sel': `app:${t.id}` }, o.b, o.v); box.append(o.el); this.tags.set(t.id, o); }
+      o.t = t;
+      o.el.style.setProperty('--own', hexOf(t.id));
+      o.b.textContent = s.apps.find(a => a.id === t.id)?.title ?? '';
+      o.v.textContent = T.rate(t.down + t.up);
+    }
     const wifi = s.net.cards.find(c => c.kind === 'wifi' && c.on), lan = s.net.cards.find(c => c.kind === 'cable');
-    this.hasWifi = !!wifi; this.hasLan = !!lan;
-    if (wifi) this.wifiTag.lastChild.data = T.wifiTag(wifi.signal, T.packets(Math.round(wifi.pktIn + wifi.pktOut)));
+    this.hasLan = !!lan;
+    const part = (id, text) => { const el = this.partLabels.find(p => p[0] === id)[1]; if (el.textContent !== text) el.textContent = text; };
+    part('provider', T.ispTag(s.provider.name));
+    part('router', wifi ? `${T.parts.router[0]}: Wi-Fi ${wifi.signal ?? '–'}%` : T.parts.router[0]);
+    part('net', `${T.parts.net[0]}: ${T.packets(Math.round(s.net.pktIn + s.net.pktOut))}`);
     if (lan) this.partLabels.find(p => p[0] === 'cable')[1].textContent = lan.on ? T.cableOn(T.rate(lan.down), T.rate(lan.up)) : T.cableOff;
   }
 
@@ -253,8 +257,8 @@ export class Hud {
       const p = o && !o.leaving && o.scale > 0.4 ? st.screen(o.group.position) : null;
       put(l.el, p, -50, 0, p ? st.pixels(o.radius, o.group.position) * 1.12 + 3 : 0);
     }
-    for (const [id, el] of this.partLabels) put(el, id === 'cable' && !this.hasLan ? null : st.screen(st.labelPoint(id)), -50, -50, 0);
-    put(this.wifiTag, this.hasWifi ? st.screen(st.labelPoint('wifi')) : null, -50, -50, 0);
+    for (const [id, el] of this.partLabels) put(el, id === 'cable' && !this.hasLan ? null : st.screen(st.labelPoint(id), id === 'provider'), -50, id === 'provider' ? 0 : -50, id === 'provider' ? 12 : 0);
+    for (const o of this.tags.values()) { const p = st.threads.tagPoint(o.t, this.tv ??= st.tmp.clone()); put(o.el, p && !(this.sel?.type === 'app' && this.sel.id !== o.t.id) ? st.screen(p) : null, -50, -50, 0); }
     for (const [cc, el] of this.places) put(el, st.screen(st.globe.anchor(cc, this.pv ??= st.tmp.clone()), true), 0, -50, 0);
     for (const o of st.orbs.map.values()) { // a caption never covers a figure
       const p = o.leaving ? null : st.screen(o.group.position), r = p ? st.pixels(o.radius, o.group.position) * 0.8 : 0;
@@ -267,11 +271,21 @@ export class Hud {
   select(sel) {
     if (sel?.type === 'star') sel = null;
     this.sel = sel;
+    this.orders = null;
     this.onSelect(sel);
     $('detail').hidden = !sel;
     $('feed').hidden = !!sel;
     if (sel && this.s) { $('detail').scrollTop = 0; this.renderDetail(); }
     if (this.s) this.syncLabels(this.s);
+  }
+
+  // Lists in the detail panel keep their order; the biggest rises to the top only now and then.
+  calm(key, list, id) {
+    const m = this.orders ??= new Map(), now = Date.now();
+    let o = m.get(key);
+    if (!o || now - o.at > 12000) m.set(key, o = { at: now, ids: list.map(id) });
+    for (const x of list) if (!o.ids.includes(id(x))) o.ids.push(id(x));
+    return list.concat().sort((a, b) => o.ids.indexOf(id(a)) - o.ids.indexOf(id(b)));
   }
 
   renderDetail() {
@@ -282,12 +296,14 @@ export class Hud {
     if (sel.type === 'app') {
       const a = s.apps.find(x => x.id === sel.id);
       if (!a) { this.select(null); return; }
+      const mark = () => { const i = icon(`k_${a.kindId}`); i.style.color = hexOf(a.id); return i; };
       d.replaceChildren(
-        h('header', {}, this.icons.has(a.path) ? h('img', { src: this.icons.get(a.path), alt: '' }) : icon(`k_${a.kindId}`), h('div', {}, h('h3', {}, a.title), h('small', {}, icon(`k_${a.kindId}`), T.kinds[a.kindId])), close),
+        h('header', {}, this.icons.has(a.path) ? h('img', { src: this.icons.get(a.path), alt: '' }) : mark(), h('div', {}, h('h3', {}, a.title), h('small', {}, mark(), T.kinds[a.kindId])), close),
         h('p', { class: 'what' }, a.what),
         h('div', { class: 'kv' }, kv('cpu', k.cpu, T.pct(a.cpu)), kv('ram', k.ram, T.bytes(a.ram)), kv('gpu', k.gpu, T.pct(a.gpu)),
           kv('down', k.down, approx + T.rate(a.down)), kv('up', k.up, approx + T.rate(a.up)), kv('read', k.read, approx + T.rate(a.read)), kv('write', k.write, approx + T.rate(a.write))),
-        ...(a.hosts.length ? [h('h4', {}, T.talks), h('ul', { class: 'list' }, a.hosts.slice(0, 8).map(x => h('li', {}, h('span', {}, x.org, h('small', {}, [x.country, x.host].filter(Boolean).join(', '))), h('b', {}, x.down + x.up > 20 ? approx + T.rate(x.down + x.up) : T.silent))))] : []),
+        ...(a.hosts.length ? [h('h4', {}, T.talks), h('ul', { class: 'list' }, this.calm('hosts', a.hosts.slice(0, 8), x => `${x.org}|${x.cc}`).map(x => h('li', {}, h('span', {}, x.org, h('small', {}, [x.country, x.host].filter(Boolean).join(', '))), h('b', {}, x.down + x.up > 20 ? approx + T.rate(x.down + x.up) : T.silent))))] : []),
+        ...(this.board.past.has(a.id) ? [h('h4', {}, T.news), h('ul', { class: 'list news' }, this.board.past.get(a.id).map(e => { const d = new Date(e.at); return h('li', {}, icon(e.type === 'ram' ? 'hex' : e.type), h('span', {}, e.text[LANG]), h('time', {}, `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)); }))] : []),
         ...(a.services ? [h('h4', {}, T.services), h('p', { class: 'note' }, a.services.join(', '))] : []),
         h('p', { class: 'note' }, `${T.processes(a.count)}${a.path ? `. ${a.path}` : ''}`));
     } else if (sel.type === 'part') {
@@ -300,20 +316,21 @@ export class Hud {
         gpu: () => (s.gpu ? [kv('gpu', k.load, T.pct(s.gpu.util)), ...(s.gpu.temp ? [kv('gpu', k.temp, `${s.gpu.temp}°C`)] : []), kv('gpu', k.vram, `${T.bytes(s.gpu.used)} / ${T.bytes(s.gpu.total)}`)] : []),
         disk: () => [kv('read', k.read, T.rate(s.disk.read)), kv('write', k.write, T.rate(s.disk.write)), ...s.disk.drives.map(v => kv('disk', k.drive(v.name), `${T.bytes(v.free)} / ${T.bytes(v.total)}`))],
         net: () => [...(wifi ? [h('h4', { class: 'wide' }, 'Wi-Fi'), ...card(wifi)] : []), ...(lan ? [h('h4', { class: 'wide' }, 'Ethernet'), ...card(lan)] : [])],
-        router: () => [kv('down', k.down, T.rate(s.net.down)), kv('up', k.up, T.rate(s.net.up))],
+        router: () => [kv('down', k.down, T.rate(s.net.down)), kv('up', k.up, T.rate(s.net.up)), ...(s.provider.routerMs === null ? [] : [kv('net', k.ping, T.ms(s.provider.routerMs))])],
+        provider: () => [...(s.provider.name ? [kv('net', k.who, s.provider.name)] : []), ...(s.provider.country ? [kv('home', k.where, s.provider.country)] : []), ...(s.provider.ms === null ? [] : [kv('net', k.ping, T.ms(s.provider.ms))]), kv('down', k.down, T.rate(s.net.down)), kv('up', k.up, T.rate(s.net.up))],
         cable: () => card(lan),
       }[sel.id]();
-      const model = { cpu: s.host?.cpu, gpu: s.gpu?.name }[sel.id], top = s.top[sel.id === 'router' || sel.id === 'cable' ? 'net' : sel.id];
+      const model = { cpu: s.host?.cpu, gpu: s.gpu?.name }[sel.id], top = s.top[['router', 'cable', 'provider'].includes(sel.id) ? 'net' : sel.id];
       const fmt = { cpu: T.pct, gpu: T.pct, ram: T.bytes }[sel.id] ?? (v => (s.exact || sel.id === 'ram' ? '' : '≈ ') + T.rate(v));
       const [name, what] = T.parts[sel.id];
       d.replaceChildren(h('header', {}, icon(sel.id), h('div', {}, h('h3', {}, name), model ? h('small', {}, model) : ''), close),
         h('p', { class: 'what' }, what(s.cpu.cores.length)), h('div', { class: 'kv' }, facts.flat()),
-        ...(top.length ? [h('h4', {}, T.top), h('ul', { class: 'list' }, top.map(x => h('li', {}, h('span', {}, x.title), h('b', {}, fmt(x.v)))))] : []),
+        ...(top.length ? [h('h4', {}, T.top), h('ul', { class: 'list' }, this.calm('top', top, x => x.id).map(x => h('li', {}, h('span', {}, x.title), h('b', {}, fmt(x.v)))))] : []),
         ...(sel.id === 'cpu' ? [h('p', { class: 'note' }, T.uptime(T.duration(Math.floor(s.uptime / 86400), Math.floor(s.uptime / 3600) % 24, Math.floor(s.uptime / 60) % 60)))] : []));
     } else {
       d.replaceChildren(h('header', {}, icon('net'), h('div', {}, h('h3', {}, T.internet), h('small', {}, T.conns(s.conns.length))), close),
         h('p', { class: 'what' }, T.globe),
-        h('ul', { class: 'list' }, s.conns.slice(0, 40).map(c => h('li', {},
+        h('ul', { class: 'list' }, this.calm('conns', s.conns.slice(0, 40), c => `${c.app}|${c.ip}|${c.port}`).map(c => h('li', {},
           h('span', {}, `${c.app} → ${c.org}`, h('small', {}, [c.country, c.host, `${c.proto} ${c.ip}:${c.port}`].filter(Boolean).join(', ')), c.pktIn !== null && c.pktIn + c.pktOut > 0 ? h('small', {}, T.pkts(c.pktIn, c.pktOut)) : ''),
           h('b', {}, c.down + c.up > 20 ? approx + T.rate(c.down + c.up) : '')))));
     }

@@ -160,7 +160,7 @@ export class Network {
       const share = THREE.MathUtils.clamp(power * 7 - v.offset * 6 + 0.55, 0, 1);
       v.m.visible = w.on > 0.02 && share > 0.02;
       v.m.scale.setScalar(0.25 + f * (v.len - 0.35));
-      v.u.uA.value = w.on * share * Math.sin(Math.PI * Math.min(1, f * 1.02)) * (0.16 + power * 0.75) * (lit >= 0 ? 1 : 0);
+      v.u.uA.value = w.on * share * Math.sin(Math.PI * Math.min(1, f * 1.02)) * (0.10 + power * 0.34) * (lit >= 0 ? 1 : 0); // quiet, so that the lines of the programs stay in front
     }
     const blink = (rate, s) => 0.35 + 0.65 * Math.max(0, Math.sin(t * (4 + rate * 26) + s)) * Math.min(1, 0.25 + rate);
     this.leds[0].setRGB(0.1, 0.9, 0.35);

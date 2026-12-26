@@ -3,8 +3,8 @@ import * as THREE from 'three';
 // Data never flies straight from a part to a program: with nine programs and five parts those lines cross everywhere.
 // Instead there is one ring road around the laptop. Everything joins it, travels the same way round and leaves at its own exit,
 // so branches cannot cross each other. Each animation draws the same road map in its own manner.
-export const N = 128, ROWS = 256;
-const LINGER = 16; // seconds: the slowest grain on the longest road needs 15
+export const N = 128, ROWS = 512;
+const LINGER = 26; // seconds: the slowest grain on the longest road needs 15, and it may set off 9 seconds after its road was closed
 export const MODES = ['road', 'galaxy', 'circuit'];
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -67,7 +67,7 @@ const round = pts => { // soften the corners of a circuit trace a little
   return pts;
 };
 
-// A place is { p: position, r: how far from it the road stops, u: optional fixed exit, orb: true for programs }.
+// A place is { p: position, r: how far from it the road stops, orb: true for programs, port: true for the sockets of the network card }.
 // leave(place) = ring -> place, join(place) = place -> ring. Both return { u, pts }.
 const WAYS = {
   // Motorway junctions: the exit is just before a place, the entrance just after it.
@@ -81,7 +81,7 @@ const WAYS = {
       end.addScaledVector(to, place.r * 0.86).addScaledVector(side, place.r * 0.3);
       c2 = end.clone().addScaledVector(to, end.distanceTo(a) * 0.42).addScaledVector(side, 0.15);
     } else {
-      end.addScaledVector(side, 0.16);
+      if (!place.port) end.addScaledVector(side, 0.16);
       c2 = end.clone().addScaledVector(UP, 1.05).addScaledVector(near.clone().sub(end).setY(0).normalize(), 0.35);
     }
     const pts = bezier(a, a.clone().addScaledVector(t, gap * 0.92), c2, end); // the bend stays on its own side of the place
@@ -116,7 +116,8 @@ const WAYS = {
     const side = Math.abs(p.x) > 1.99 && p.z < 0, edge = side ? V(Math.sign(p.x) * 3.42, 0, p.z) : V(p.x, 0, 2.36);
     const u0 = ring.nearest(edge.x * 1.01, side ? p.z : 9), t = ring.tangent(u0), u = u0 + s * 0.42 / ring.len, a = ring.at(u);
     const lane = t.clone().multiplyScalar(s * 0.14), e = edge.clone().add(lane), foot = e.clone().setY(y);
-    const pts = [a, ...diagonal(a, foot, y), foot, e.clone().setY(0.37), p.clone().add(lane).setY(0.37), p.clone().add(lane.multiplyScalar(0.4)).setY(p.y + 0.1)];
+    const top = place.port ? [e.clone().setY(0.42), e.clone().setY(p.y - 0.12).setZ(p.z + 0.62), p.clone()] : [e.clone().setY(0.37), p.clone().add(lane).setY(0.37), p.clone().add(lane.multiplyScalar(0.4)).setY(p.y + 0.1)]; // to a socket: over the chips
+    const pts = [a, ...diagonal(a, foot, y), foot, ...top];
     return { u, pts: out ? round(pts).reverse() : round(pts) };
   },
 };
@@ -156,6 +157,7 @@ export class Routes {
     this.data = new Float32Array((N + 1) * ROWS * 4);
     this.tex = new THREE.DataTexture(this.data, N + 1, ROWS, THREE.RGBAFormat, THREE.FloatType);
     this.tex.needsUpdate = true;
+    this.globe = new THREE.Matrix4(); // where the Earth is now
     this.free = Array.from({ length: ROWS }, (_, i) => ROWS - 1 - i);
     this.old = []; // rows with particles still on them
     this.rows = new Map();
@@ -177,6 +179,7 @@ export class Routes {
   // k < 1 while the roads are changing from one animation to another
   write(r, k) {
     const o = r.row * (N + 1) * 4, d = this.data, a = r.from, b = r.to;
+    for (let i = 0; i < N; i++) d[o + i * 4 + 3] = r.globe ? 1 : 0; // drawn in the turning frame of the Earth
     for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) { const v = b[i * 3 + c]; d[o + i * 4 + c] = a && k < 1 ? a[i * 3 + c] + (v - a[i * 3 + c]) * k : v; }
     this.meta(r);
   }

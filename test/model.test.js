@@ -163,5 +163,69 @@ test('a closed road is not given away while something may still travel on it', a
   r.close('a', 0);
   for (let i = 1; i < ROWS; i++) assert.notEqual(r.open(`x${i}`, 10).row, first);
   assert.equal(r.open('late', 10), null);
-  assert.equal(r.open('late', 20).row, first);
+  assert.equal(r.open('late', 27).row, first);
+});
+
+// ------------------------------------------------------------------ every program has its own line to the internet
+test('the provider is the first public address on the way out', () => {
+  const m = model(), t = tick({ procs: [[10, 5, 100, 0, 0, 0, 0]] });
+  m.region = 'GE';
+  const before = m.snapshot(t).provider;
+  assert.equal(before.name, null); assert.equal(before.cc, 'GE'); assert.equal(before.ms, null);
+  m.ingest({ type: 'route', hops: [['192.168.1.1', 1.5], ['100.64.0.1', 4], ['8.8.8.8', 7]] });
+  const p = m.snapshot(t).provider;
+  assert.match(p.name, /Google/); assert.equal(p.cc, 'US'); assert.equal(p.ms, 7); assert.equal(p.routerMs, 1.5);
+  assert.ok(p.at.every(Number.isFinite));
+});
+
+test('warnings last as long as their reason and are not repeated in the story', () => {
+  const s = { groups: new Map(), apps: [], net: { cards: [] }, battery: null, gpu: { temp: 60, util: 0 }, mem: { total: 16e9, used: 8e9 }, cpu: { total: 5 }, disk: { drives: [{ name: 'C:', total: 100e9, free: 5e9 }, { name: 'D:', total: 100e9, free: 60e9 }] } };
+  const n = new Narrator();
+  assert.deepEqual(n.notes(s).map(x => x.key), ['space:C:']);
+  assert.match(n.notes(s)[0].title.en, /Drive C is/);
+  for (let i = 0; i < 12; i++) assert.deepEqual(n.story(s, c => c), []);
+  s.disk.drives[0].free = 50e9;
+  assert.deepEqual(n.notes(s), []);
+});
+
+test('programs that are on the screen together have different colours and keep them', async () => {
+  const { apart, dress, hexOf } = await import('../src/renderer/palette.js');
+  const kinds = ['self', 'system', 'system', 'system', 'browser', 'browser', 'chat', 'chat', 'dev', 'security', 'cloud', 'app', 'app', 'media', 'game', 'ai', 'office', 'driver', 'tool'];
+  const all = kinds.map((kindId, i) => ({ id: `${kindId}${i}`, kindId }));
+  let seed = 7;
+  const random = n => (seed = (seed * 16807) % 2147483647) % n;
+  let shown = all.slice(0, 9);
+  for (let round = 0; round < 300; round++) {
+    dress(shown);
+    const before = shown.map(a => hexOf(a.id));
+    for (let i = 0; i < 9; i++) for (let j = i + 1; j < 9; j++) assert.ok(apart(before[i], before[j]) > 0.06, `${shown[i].id} ${before[i]} and ${shown[j].id} ${before[j]}`);
+    const rest = all.filter(a => !shown.includes(a)), out = random(9);
+    shown = shown.with(out, rest[random(rest.length)]);
+    dress(shown);
+    shown.forEach((a, i) => { if (i !== out) assert.equal(hexOf(a.id), before[i], `${a.id} was repainted`); });
+  }
+});
+
+test('lines go from port to port, never through the Earth and never into another lane', async () => {
+  const THREE = await import('three'), L = await import('../src/renderer/scene/lines.js');
+  const R = 4.2, cable = [[2.6, 0.2, 1.9], [4, 0.05, 2], [5.4, 0.05, -1], [4.9, 0.2, -3.6]].map(p => new THREE.Vector3(...p));
+  const near = (a, b) => assert.ok(a.distanceTo(b) < 1e-6);
+  for (const home of [[42, 43.5], [38, -97], [-33, 151], [64, 26], [0, 179]]) {
+    const hub = L.station(home, R);
+    for (let lane = 0; lane < L.LANES; lane++) {
+      for (const pts of [L.airLine(lane), L.cableLine(lane, cable)]) {
+        near(pts[0], L.port(L.CARD, lane)); near(pts.at(-1), L.port(L.ROUTER, lane));
+        assert.ok(pts.every(p => Number.isFinite(p.x + p.y + p.z)));
+      }
+      const trunk = L.trunkLine(lane, hub);
+      near(trunk[0], L.port(L.ROUTER, lane)); near(trunk.at(-1), L.port(hub, lane));
+      for (const to of [home, [home[0] + 0.5, home[1]], [38, -97], [51, 9], [36, 138], [-25, 134], [-home[0], home[1] - 179.9]]) {
+        const pts = L.groundLine(lane, hub, to, R);
+        near(pts[0], L.port(hub, lane));
+        assert.ok(pts.every(p => p.length() > R * 1.005 && p.length() < R + 3), `${home} -> ${to}: ${Math.min(...pts.map(p => p.length()))}`);
+        assert.ok(pts.at(-1).distanceTo(L.toVec(to[0], to[1], R)) < 0.25);
+      }
+    }
+    for (const h of [L.CARD, L.ROUTER, hub]) for (let i = 1; i < L.LANES; i++) assert.ok(L.port(h, i).distanceTo(L.port(h, i - 1)) > 0.13);
+  }
 });

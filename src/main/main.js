@@ -19,7 +19,7 @@ const STR = {
   en: { show: 'Show', hide: 'Hide', screen: 'Screen', main: 'main', exact: 'Exact mode (administrator)', chill: 'Chill mode (lighter load)', anim: 'Animation', modes: { road: 'Highway', galaxy: 'Galaxy', circuit: 'Circuit' }, boot: 'Start with Windows', quit: 'Quit',
     errors: { denied: 'Permission was not given, so figures per program stay approximate.', failed: 'Exact mode did not start. Windows code: ', fatal: 'The data collector did not start:' } },
 };
-const HELP_VERSION = 3; // bump when the help says something new
+const HELP_VERSION = 4; // bump when the help says something new
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start);
@@ -115,6 +115,7 @@ function onMessage(m) {
   const s = model.snapshot(m);
   s.story = narrator.story(s, (cc, lang) => geo.countryName(cc, lang));
   s.health = narrator.health(s);
+  s.notes = narrator.notes(s);
   delete s.groups;
   for (const a of s.apps) { delete a.name; delete a.about; }
   for (const a of s.apps) if (a.path && !icons.has(a.path)) { icons.set(a.path, null); collector.requestIcon(a.path); }
@@ -126,6 +127,7 @@ function start() {
   geo = new Geo(path.join(nativeDir, 'geo'));
   model = new Model({ geo, selfPid: process.pid });
   model.lang = settings.lang;
+  model.region = app.getLocaleCountryCode() || null;
   narrator = new Narrator();
   collector = new Collector(path.join(nativeDir, 'pulse-collector.exe'));
   collector.on('message', onMessage);

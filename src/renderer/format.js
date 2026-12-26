@@ -45,6 +45,8 @@ const SHAPES = {
   star: '<circle cx="6" cy="14" r="1.700"/><circle cx="13" cy="8" r="2.300"/><circle cx="18" cy="16" r="1.400"/>',
   open: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/>',
   close: '<path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/>',
+  pause: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke="currentColor" stroke-width="3.400" stroke-linecap="round"/>',
+  provider: '<path d="M12 9v12M8 21h8M7.800 12.200a6 6 0 0 1 0-8.400M16.200 12.200a6 6 0 0 0 0-8.400M4.900 15a10 10 0 0 1 0-14M19.100 15a10 10 0 0 0 0-14" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round"/><circle cx="12" cy="8" r="2"/>',
   power: '<path d="M13 2L5 13.500h6L10 22l8.500-12h-6z"/>',
   warn: '<path d="M12 3L22.500 20.500h-21z" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linejoin="round"/><path d="M12 9.500v5M12 17.200v.6" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>',
   screen: '<rect x="2.500" y="5" width="11" height="8.500" rx="1.500" fill="none" stroke="currentColor" stroke-width="1.900"/><rect x="11" y="11" width="10.500" height="8" rx="1.500" fill="none" stroke="currentColor" stroke-width="1.900"/>',

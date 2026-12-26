@@ -1,14 +1,10 @@
 import * as THREE from 'three';
+import { toVec } from './lines.js'; // Earth-fixed frame: north is +y, the Greenwich meridian faces +z
 
 export const GLOBE_R = 4.2;
 export const GLOBE_POS = new THREE.Vector3(0, 3.1, -16.5);
 const MAX = 12;
 
-// Earth-fixed frame: north is +y, the Greenwich meridian faces +z.
-const toVec = (lat, lon, r) => {
-  const a = lat * Math.PI / 180, b = lon * Math.PI / 180;
-  return new THREE.Vector3(Math.cos(a) * Math.sin(b), Math.sin(a), Math.cos(a) * Math.cos(b)).multiplyScalar(r);
-};
 
 // Where the Sun is overhead right now, so day and night on this globe are the real ones.
 function sunDirection(date) {
@@ -123,7 +119,7 @@ export class Globe {
     this.ready = true;
   }
 
-  setCountries(list) {
+  setCountries(list, home) {
     const want = new Map(list.map(c => [c.cc, c]));
     for (const b of this.beacons) if (b.cc && !want.has(b.cc)) b.target = -0.5;
     for (const c of list) {
@@ -138,10 +134,10 @@ export class Globe {
       }
       b.target = Math.min(1, 0.18 + Math.log10(1 + c.rate / 3000) * 0.32);
     }
-    // turn the busiest side of the world towards the front
-    let x = 0, y = 0;
-    for (const c of list) { const w = Math.log10(10 + c.rate), a = c.at[1] * Math.PI / 180; x += Math.cos(a) * w; y += Math.sin(a) * w; }
-    if (x || y) this.targetLon = Math.atan2(y, x) * 180 / Math.PI;
+    // turn the busiest side of the world towards the front, but never lose the provider: everything passes there
+    let west = 0, east = 0;
+    for (const c of list.slice(0, 6)) { const d = ((c.at[1] - home[1] + 540) % 360) - 180; west = Math.min(west, d); east = Math.max(east, d); }
+    this.targetLon = home[1] + Math.max(-60, Math.min(50, (west + east) / 2));
   }
 
   // world position of a country (or of the globe's front when it has no beacon)

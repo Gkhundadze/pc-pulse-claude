@@ -57,18 +57,17 @@ class Narrator {
     this.servers = this.servers ? new Set([...this.servers, ...seen]) : seen;
     if (this.servers.size > 4000) this.servers = seen;
 
-    const about = l => (s.exact ? '' : l === 'ka' ? 'დაახლოებით ' : 'about ');
     for (const a of s.apps) {
       if (a.id === 'self') continue;
       const h = a.hosts.find(x => !x.local);
-      const from = l => (h ? (l === 'ka' ? ` სერვერი: ${h.org}` : ` Server: ${h.org}`) + (h.cc ? `, ${countryName(h.cc, l)}.` : '.') : '');
+      const from = l => (h ? `: ${h.org}${h.cc ? `, ${countryName(h.cc, l)}` : ''}.` : '.');
       const ev = (key, wait, weight, type, f) => say(`${key}:${a.id}`, wait, weight, { type, app: a.id, title: a.name, text: say2(f) });
-      if (a.fg && this.fg !== a.id) { if (this.fg !== null) ev('fg', 25, 4, 'input', l => (l === 'ka' ? 'ახლა ამას იყენებ, ამიტომ მას პირველ რიგში ემსახურება კომპიუტერი.' : 'You are using this now, so the computer serves it first.')); this.fg = a.id; }
-      if (a.down > 60 * KB) ev('down', 40, a.down > MB ? 7 : 4, 'down', l => (l === 'ka' ? `იწერს მონაცემებს ინტერნეტიდან, ${about(l)}${bytes(a.down, l)} წამში.` : `Downloading from the internet, ${about(l)}${bytes(a.down, l)} per second.`) + from(l));
-      if (a.up > 40 * KB) ev('up', 40, a.up > MB ? 7 : 4, 'up', l => (l === 'ka' ? `აგზავნის მონაცემებს ინტერნეტში, ${about(l)}${bytes(a.up, l)} წამში.` : `Sending to the internet, ${about(l)}${bytes(a.up, l)} per second.`) + from(l));
+      if (a.fg && this.fg !== a.id) { if (this.fg !== null) ev('fg', 25, 4, 'input', l => (l === 'ka' ? 'ახლა ამას იყენებ: კომპიუტერი ჯერ მას ემსახურება.' : 'You are using this now, so it is served first.')); this.fg = a.id; }
+      if (a.down > 60 * KB) ev('down', 40, a.down > MB ? 7 : 4, 'down', l => (l === 'ka' ? (h ? 'იწერს' : 'იწერს ინტერნეტიდან') : 'Downloading') + from(l));
+      if (a.up > 40 * KB) ev('up', 40, a.up > MB ? 7 : 4, 'up', l => (l === 'ka' ? (h ? 'აგზავნის' : 'აგზავნის ინტერნეტში') : 'Sending') + from(l));
       if (a.live > 3 * KB) ev('live', 120, 6, 'live', l => (l === 'ka' ? 'ცოცხალი კავშირია: ხმა, ვიდეოზარი ან ონლაინ თამაში.' : 'A live connection: voice, a video call or an online game.'));
       if (a.cpu > 4) ev('cpu', 60, a.cpu > 15 ? 6 : 3, 'cpu', l => (a.id === 'searchindexer'
-        ? (l === 'ka' ? 'ფაილების სიას აახლებს და პროცესორს ტვირთავს. ეს ნორმალურია და თავისით დასრულდება.' : 'Updating its list of files, which keeps the processor busy. This is normal and will finish on its own.')
+        ? (l === 'ka' ? 'ფაილების სიას აახლებს. ეს ნორმალურია და თავისით დასრულდება.' : 'Updating its list of files. This is normal and will finish on its own.')
         : l === 'ka' ? `ითვლის: პროცესორის ${Math.round(a.cpu)}% მას მიაქვს.` : `Computing: it takes ${Math.round(a.cpu)}% of the processor.`));
       if (a.gpu > 12) ev('gpu', 90, 4, 'gpu', l => (l === 'ka' ? `ვიდეობარათს იყენებს (${Math.round(a.gpu)}%), რომ სურათი დახატოს.` : `Uses the graphics card (${Math.round(a.gpu)}%) to draw its picture.`));
       if (a.read > 2 * MB) ev('read', 50, 3, 'read', l => (a.id === 'msmpeng' ? (l === 'ka' ? 'ფაილებს კითხულობს და ვირუსებზე ამოწმებს.' : 'Reading files and checking them for viruses.') : l === 'ka' ? `ფაილებს კითხულობს დისკიდან, ${bytes(a.read, l)} წამში.` : `Reading files from the disk, ${bytes(a.read, l)} per second.`));
@@ -77,10 +76,6 @@ class Narrator {
       if (a.ramDelta < -40 * MB) ev('ram-', 60, 3, 'ram', l => (l === 'ka' ? `მეხსიერება გაათავისუფლა. დარჩა ${bytes(a.ram, l)}.` : `Gave memory back. It keeps ${bytes(a.ram, l)}.`));
     }
 
-    const warn = (key, wait, type, title, text) => say(key, wait, 10, { type, tone: 'warn', title, text });
-    if (s.mem.used / s.mem.total > 0.9) warn('mem', 300, 'ram', { ka: 'მეხსიერება ივსება', en: 'Memory is filling up' }, { ka: 'დახურე ის პროგრამები ან ჩანართები, რომლებიც აღარ გჭირდება.', en: 'Close programs or tabs you no longer need.' });
-    for (const d of s.disk.drives) if (d.free / d.total < 0.1) warn(`space:${d.name}`, 3600, 'read', { ka: `დისკზე ${d.name} ცოტა ადგილია`, en: `Drive ${d.name} is almost full` }, say2(l => (l === 'ka' ? `თავისუფალია ${bytes(d.free, l)}, სულ კი ${bytes(d.total, l)}-ია.` : `${bytes(d.free, l)} free of ${bytes(d.total, l)}.`)));
-    if (s.gpu?.temp > 84) warn('gputemp', 300, 'gpu', { ka: 'ვიდეობარათი ცხელია', en: 'The graphics card is hot' }, { ka: `${s.gpu.temp}°C. შეამოწმე, ხომ არ არის ჰაერის გასასვლელი დაფარული.`, en: `${s.gpu.temp}°C. Check that the air vents are not covered.` });
     if (s.battery) {
       const { ac, pct } = s.battery;
       if (this.ac !== null && this.ac !== ac) say('ac', 3, 9, { type: 'power', title: ac ? { ka: 'დამტენი შეერთდა', en: 'Charger connected' } : { ka: 'დამტენი გამოირთო', en: 'Charger disconnected' }, text: ac ? { ka: 'ბატარეა იტენება.', en: 'The battery is charging.' } : { ka: `ახლა ბატარეაზე მუშაობს, დარჩა ${pct}%.`, en: `Running on battery, ${pct}% left.` } });
@@ -94,6 +89,15 @@ class Narrator {
     this.queue = this.queue.filter(e => this.tick - e.tick < 8).sort((a, b) => b.weight - a.weight);
     if (this.cool.size > 3000) for (const [k, v] of this.cool) if (v < this.tick) this.cool.delete(k);
     return this.tick % 3 === 1 || this.queue[0]?.weight >= 9 ? this.queue.splice(0, 1) : [];
+  }
+
+  // Things that stay true for a while. They hang in one place until they are over.
+  notes(s) {
+    const list = [], note = (key, type, title, text) => list.push({ key, type, title, text });
+    if (s.mem.used / s.mem.total > 0.9) note('mem', 'ram', { ka: 'მეხსიერება ივსება', en: 'Memory is filling up' }, { ka: '', en: '' });
+    if (s.gpu?.temp > 84) note('gputemp', 'gpu', { ka: `ვიდეობარათი ცხელია: ${s.gpu.temp}°C`, en: `The graphics card is hot: ${s.gpu.temp}°C` }, { ka: '', en: '' });
+    for (const d of s.disk.drives) if (d.free / d.total < 0.1) note(`space:${d.name}`, 'disk', { ka: `დისკი ${d.name.replace(':', '')} ივსება,`, en: `Drive ${d.name.replace(':', '')} is filling up,` }, say2(l => (l === 'ka' ? `დარჩა ${bytes(d.free, l)}` : `${bytes(d.free, l)} left`)));
+    return list.slice(0, 3);
   }
 
   health(s) {

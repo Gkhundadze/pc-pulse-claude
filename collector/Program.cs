@@ -57,6 +57,7 @@ namespace PcPulse
             stdin.IsBackground = true;
             stdin.Start();
 
+            Route.Start();
             new Sampler().Loop(interval);
             return 0;
         }
