@@ -1,17 +1,20 @@
 'use strict';
 const { isPrivate } = require('./geo');
+const { Paths } = require('./paths');
 const { APPS, FOLLOW_PARENT, ALIAS, WINDOWS_GROUP, SELF_GROUP, both, unknown } = require('./catalog');
 
 const LOCAL = { ka: 'შენი სახლის ქსელი', en: 'Your home network' };
 
 const SLOTS = 9;          // programs drawn as spheres at the same time
+const HOSTS = 6;          // servers of one program that get a line on the map
 const MIN_STAY = 10;      // ticks a sphere stays before it can be replaced
 const KB = 1024, MB = KB * KB;
 
 // Turns raw collector ticks (hundreds of processes) into the handful of things a person can follow.
 class Model {
-  constructor({ geo, selfPid }) {
+  constructor({ geo, selfPid, ask = () => {}, resolve = async () => [] }) {
     this.geo = geo;
+    this.paths = new Paths({ geo, ask, resolve }); // the stations between the provider and the servers
     this.selfPid = selfPid;
     this.info = new Map();      // pid -> {name, ppid, path, desc, company}
     this.services = new Map();  // pid -> [display names]
@@ -19,7 +22,9 @@ class Model {
     this.groups = new Map();    // group id -> long-lived state
     this.slots = Array(SLOTS).fill(null);
     this.baseline = new Map();  // pid -> usual I/O operations/s while the network is quiet
-    this.exact = null;          // last message from the elevated helper
+    this.exact = null;          // what the elevated helper measured last
+    this.fresh = [];            // its messages since the last tick
+    this.past = new Map();      // pid -> { p, at }: programs that closed a moment ago, their last bytes are still on the way
     this.exactAt = 0;
     this.host = null;
     this.ticks = 0;
@@ -39,14 +44,20 @@ class Model {
           this.services.get(pid).push(display);
         }
         break;
-      case 'route': this.route = m.hops; break;
+      case 'route': {
+        const was = this.provider().name;
+        this.route = m.hops;
+        if (this.provider().name !== was) this.paths.clear(); // another network: other ways
+        break;
+      }
+      case 'trace': return this.paths.ingest(m);
       case 'dns': for (const [ip, host] of Object.entries(m.map)) this.dns.set(ip, host); break;
-      case 'exact': this.exact = m; this.exactAt = Date.now(); break;
+      case 'exact': this.fresh.push(m); if (this.fresh.length > 5) this.fresh.shift(); this.exactAt = Date.now(); break;
     }
   }
 
   groupOf(pid, depth = 0) {
-    const p = this.info.get(pid);
+    const p = this.info.get(pid) ?? this.past.get(pid)?.p;
     if (!p) return { id: 'windows', def: WINDOWS_GROUP };
     if (pid === this.selfPid || p.ppid === this.selfPid) return { id: 'self', def: SELF_GROUP };
     let base = p.name.toLowerCase().replace(/\.exe$/, '');
@@ -60,6 +71,7 @@ class Model {
 
   snapshot(t) {
     this.ticks++;
+    if (this.fresh.length) this.exact = average(this.fresh.splice(0)); // the helper has its own clock: one tick can bring two messages or none
     const exact = this.exact && Date.now() - this.exactAt < 4000 ? this.exact : null;
     const live = new Set();
     const g = new Map();
@@ -84,7 +96,9 @@ class Model {
       if (pid === t.fg) x.fg = true;
       stars.push([pid, this.info.get(pid)?.name ?? 'Windows', Math.round(cpu * 10) / 10]);
     }
-    for (const pid of this.info.keys()) if (!live.has(pid)) { this.info.delete(pid); this.baseline.delete(pid); }
+    for (const pid of this.info.keys()) if (!live.has(pid)) { this.past.set(pid, { p: this.info.get(pid), at: this.ticks }); this.info.delete(pid); this.baseline.delete(pid); }
+    for (const [pid, o] of this.past) if (live.has(pid) || this.ticks - o.at > 3) this.past.delete(pid);
+    if (exact) for (const [pid] of [...exact.net, ...exact.disk ?? []]) if (!pidGroup.has(pid) && this.past.has(pid) && this.groups.has(this.groupOf(pid).id)) get(pid); // only while its figure is still here, or it would be told as opened again
 
     if (exact?.disk) {
       for (const [pid, r, w] of exact.disk) { const x = pidGroup.get(pid); if (x) { x.read += r; x.write += w; } }
@@ -98,12 +112,14 @@ class Model {
       const s = this.groups.get(x.id);
       if (s?.ram && s.count === x.pids.length) x.ramDelta = (x.ram - s.ram) / t.dt; // started or closed processes are not a "flow"
     }
+    const home = this.home = this.provider();
+    home.org = home.name;
     const conns = this.network(t, exact, pidGroup);
     const apps = this.choose([...g.values()]);
     return {
       exact: !!exact, host: this.host, cpu: t.cpu, mem: t.mem, disk: t.disk, net: t.net, gpu: pickGpu(t.gpu), battery: t.battery ?? null, uptime: t.uptime, input: t.idle < 1500,
       apps, stars, conns, processCount: t.procs.length, groupCount: g.size, groups: g,
-      countries: this.countries(apps), provider: this.provider(), top: top(g),
+      ...this.ways(apps), provider: home, top: top(g),
     };
   }
 
@@ -114,12 +130,14 @@ class Model {
       if (!x) return;
       const geo = this.geo.lookup(ip);
       const host = this.dns.get(ip) ?? null;
-      const org = geo.local ? LOCAL[this.lang] : geo.org ?? ip, country = geo.cc ? this.geo.countryName(geo.cc, this.lang) : null;
-      const key = geo.local ? 'local' : `${geo.org}|${geo.cc}`;
+      const way = this.paths.of(ip, this.home), cc = way ? way.end.cc : geo.cc;
+      const org = geo.local ? LOCAL[this.lang] : geo.org ?? ip, country = cc ? this.geo.countryName(cc, this.lang) : null;
+      const key = geo.local ? 'local' : way?.end.id ?? org;
       let h = x.hosts.get(key);
-      if (!h) x.hosts.set(key, h = { org, cc: geo.cc, country, local: geo.local, host, down: 0, up: 0, n: 0 });
+      if (!h) x.hosts.set(key, h = { org, cc, country, local: geo.local, known: !!way && !way.end.guess, host, down: 0, up: 0, n: 0, most: -1 });
       h.down += down; h.up += up; h.n++; h.host ??= host;
-      conns.push({ app: x.title, id: x.id, ip, port, proto, org, country, cc: geo.cc, host, down, up, pktIn, pktOut });
+      if (down + up > h.most) { h.most = down + up; h.ip = ip; h.way = way; } // the busiest address shows the way
+      conns.push({ app: x.title, id: x.id, ip, port, proto, org, country, cc, host, down, up, pktIn, pktOut });
     };
 
     if (exact) {
@@ -232,17 +250,38 @@ class Model {
     };
   }
 
-  countries(apps) {
-    const m = new Map();
-    for (const a of apps) for (const h of a.hosts) {
-      if (!h.cc || !this.geo.centers[h.cc]) continue;
-      let c = m.get(h.cc);
-      if (!c) m.set(h.cc, c = { cc: h.cc, name: h.country, at: this.geo.centers[h.cc], rate: 0, down: 0, up: 0, n: 0, orgs: new Map() });
-      c.rate += h.down + h.up; c.down += h.down; c.up += h.up; c.n += h.n;
-      c.orgs.set(h.org, (c.orgs.get(h.org) ?? 0) + h.down + h.up + 0.001 * h.n);
-    }
-    return [...m.values()].sort((a, b) => b.rate - a.rate || b.n - a.n).slice(0, 10)
-      .map(c => ({ ...c, orgs: [...c.orgs].sort((a, b) => b[1] - a[1]).slice(0, 2).map(o => o[0]) }));
+  // Stations, ways and places on the map for the programs on the screen, in the language of the screen.
+  ways(apps) {
+    const nodes = new Map(), paths = new Map(), places = new Map(), ask = [];
+    const name = cc => (cc ? this.geo.countryName(cc, this.lang) : null);
+    const add = n => {
+      const o = nodes.get(n.id);
+      if (o) { if (n.ms !== null && (o.ms === null || n.ms < o.ms)) o.ms = n.ms; o.n = Math.max(o.n, n.n); return; }
+      nodes.set(n.id, { id: n.id, role: n.role, org: n.org, city: n.city?.name[this.lang] ?? null, cc: n.cc, country: name(n.cc), at: this.paths.spot(n, this.home), ms: n.ms, n: n.n, sure: n.sure, end: !!n.end, further: !!n.further, near: !!n.near, guess: !!n.guess, registered: name(n.registered) });
+    };
+    for (const a of apps) a.hosts.forEach((h, i) => {
+      const w = h.way;
+      delete h.way; delete h.most;
+      if (h.local) return;
+      if (i < 5) ask.push([h.down + h.up, i, h.ip]);
+      if (!w || i >= HOSTS) return;
+      const chain = [...w.nodes, w.end];
+      for (const n of chain) add(n);
+      h.path = chain.map(n => n.id).join('>');
+      if (!paths.has(h.path)) paths.set(h.path, { id: h.path, nodes: chain.map(n => n.id), sea: chain.map(n => !!n.sea) });
+      const key = w.end.cc ?? w.end.id, rate = h.down + h.up + 0.001 * h.n;
+      let c = places.get(key);
+      if (!c) places.set(key, c = { id: key, name: name(w.end.cc), rate: 0, n: 0, orgs: new Map(), ends: new Map() });
+      c.rate += h.down + h.up; c.n += h.n;
+      c.orgs.set(h.org, (c.orgs.get(h.org) ?? 0) + rate);
+      c.ends.set(w.end.id, (c.ends.get(w.end.id) ?? 0) + rate);
+    });
+    this.paths.want(ask.sort((a, b) => a[1] - b[1] || b[0] - a[0]).map(x => x[2]));
+    const first = m => [...m].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+    return {
+      nodes: [...nodes.values()], paths: [...paths.values()],
+      places: [...places.values()].sort((a, b) => b.rate - a.rate || b.n - a.n).slice(0, 8).map(c => ({ ...c, at: nodes.get(first(c.ends)[0]).at, orgs: first(c.orgs).slice(0, 2), ends: first(c.ends) })),
+    };
   }
 }
 
@@ -262,6 +301,20 @@ function pickGpu(g) {
   if (!main && !g.nv) return null;
   const nv = main && /nvidia/i.test(main.name) ? g.nv : null;
   return { name: main?.name ?? 'NVIDIA', util: nv?.util ?? main?.util ?? 0, temp: nv?.temp ?? null, used: nv?.used ?? main?.used ?? 0, total: nv?.total ?? main?.total ?? 0 };
+}
+
+// Several messages of the exact helper as one: rates, weighted by the time each of them covers.
+function average(list) {
+  if (list.length === 1) return list[0];
+  const all = list.reduce((v, m) => v + (m.dt ?? 1), 0), sum = (part, keys) => {
+    const rows = new Map();
+    for (const m of list) for (const row of m[part] ?? []) {
+      const k = row.slice(0, keys).join('|'), share = (m.dt ?? 1) / all, o = rows.get(k);
+      if (o) for (let i = keys; i < row.length; i++) o[i] += row[i] * share; else rows.set(k, row.map((v, i) => (i < keys ? v : v * share)));
+    }
+    return [...rows.values()];
+  };
+  return { type: 'exact', net: sum('net', 4), disk: list.some(m => m.disk) ? sum('disk', 1) : null };
 }
 
 module.exports = { Model, SLOTS };

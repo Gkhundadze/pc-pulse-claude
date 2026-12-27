@@ -1,5 +1,6 @@
 'use strict';
 const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen } = require('electron');
+const { Resolver } = require('node:dns').promises;
 const fs = require('node:fs');
 const path = require('node:path');
 const { Collector } = require('./collector');
@@ -11,20 +12,20 @@ const root = path.resolve(__dirname, '..', '..');
 const nativeDir = app.isPackaged ? process.resourcesPath : path.join(root, 'build');
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
 const MODES = ['road', 'galaxy', 'circuit'];
-const defaults = { displayId: null, seenHelp: 0, lang: 'ka', mode: 'road', chill: false };
+const defaults = { displayId: null, seenHelp: 0, lang: 'ka', mode: 'road', chill: false, trace: true };
 
 const STR = {
-  ka: { show: 'ჩვენება', hide: 'დამალვა', screen: 'ეკრანი', main: 'მთავარი', exact: 'ზუსტი რეჟიმი (ადმინისტრატორი)', chill: 'ჩილ რეჟიმი (ნაკლები დატვირთვა)', anim: 'ანიმაცია', modes: { road: 'მაგისტრალი', galaxy: 'გალაქტიკა', circuit: 'მიკროსქემა' }, boot: 'Windows-თან ერთად ჩართვა', quit: 'გამოსვლა',
+  ka: { show: 'ჩვენება', hide: 'დამალვა', screen: 'ეკრანი', main: 'მთავარი', exact: 'ზუსტი რეჟიმი (ადმინისტრატორი)', chill: 'ჩილ რეჟიმი (ნაკლები დატვირთვა)', trace: 'სერვერებამდე გზის გაზომვა', anim: 'ანიმაცია', modes: { road: 'მაგისტრალი', galaxy: 'გალაქტიკა', circuit: 'მიკროსქემა' }, boot: 'Windows-თან ერთად ჩართვა', quit: 'გამოსვლა',
     errors: { denied: 'ნებართვა არ გაიცა, ამიტომ ვრჩებით დაახლოებით რეჟიმში.', failed: 'ზუსტი რეჟიმი ვერ ჩაირთო. Windows-ის კოდი: ', fatal: 'მონაცემების შემგროვებელი ვერ ჩაირთო:' } },
-  en: { show: 'Show', hide: 'Hide', screen: 'Screen', main: 'main', exact: 'Exact mode (administrator)', chill: 'Chill mode (lighter load)', anim: 'Animation', modes: { road: 'Highway', galaxy: 'Galaxy', circuit: 'Circuit' }, boot: 'Start with Windows', quit: 'Quit',
+  en: { show: 'Show', hide: 'Hide', screen: 'Screen', main: 'main', exact: 'Exact mode (administrator)', chill: 'Chill mode (lighter load)', trace: 'Measure the way to the servers', anim: 'Animation', modes: { road: 'Highway', galaxy: 'Galaxy', circuit: 'Circuit' }, boot: 'Start with Windows', quit: 'Quit',
     errors: { denied: 'Permission was not given, so figures per program stay approximate.', failed: 'Exact mode did not start. Windows code: ', fatal: 'The data collector did not start:' } },
 };
-const HELP_VERSION = 4; // bump when the help says something new
+const HELP_VERSION = 5; // bump when the help says something new
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start);
 
-let win, tray, settings, collector, model, narrator, geo;
+let win, tray, settings, collector, model, narrator, geo, closing = false;
 const icons = new Map(); // exe path -> data URL, or null while loading
 
 function loadSettings() {
@@ -50,12 +51,17 @@ function place() {
 
 function state() {
   return {
-    lang: settings.lang, mode: MODES.includes(settings.mode) ? settings.mode : 'road', chill: settings.chill === true, seenHelp: settings.seenHelp === HELP_VERSION, exact: collector.exactState, fullscreen: win?.isFullScreen() ?? true,
+    lang: settings.lang, mode: MODES.includes(settings.mode) ? settings.mode : 'road', chill: settings.chill === true, trace: settings.trace !== false, seenHelp: settings.seenHelp === HELP_VERSION, exact: collector.exactState, fullscreen: win?.isFullScreen() ?? true,
     autostart: app.getLoginItemSettings().openAtLogin, displays: screen.getAllDisplays().length,
   };
 }
+// The helper's last messages can arrive when the window is already gone.
+function tell(channel, data) {
+  if (!closing && win && !win.isDestroyed()) win.webContents.send(channel, data);
+}
 function pushState() {
-  win?.webContents.send('state', state());
+  if (closing) return;
+  tell('state', state());
   buildTray();
 }
 
@@ -96,6 +102,7 @@ function buildTray() {
     { label: t.exact, type: 'checkbox', checked: collector.exactState === 'on', enabled: collector.exactState !== 'starting', click: actions.exact },
     { label: t.anim, submenu: MODES.map(m => ({ label: t.modes[m], type: 'radio', checked: state().mode === m, click: actions[`mode:${m}`] })) },
     { label: t.chill, type: 'checkbox', checked: settings.chill === true, click: actions.chill },
+    { label: t.trace, type: 'checkbox', checked: settings.trace !== false, click: () => { save({ trace: settings.trace === false }); model.paths.enabled = settings.trace; } },
     { label: t.boot, type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, enabled: app.isPackaged, click: i => { app.setLoginItemSettings({ openAtLogin: i.checked }); pushState(); } },
     { type: 'separator' },
     { label: t.quit, click: () => app.quit() },
@@ -106,7 +113,7 @@ function onMessage(m) {
   if (m.type === 'icon') {
     if (!m.png) return;
     icons.set(m.path, `data:image/png;base64,${m.png}`);
-    win?.webContents.send('icon', { path: m.path, url: icons.get(m.path) });
+    tell('icon', { path: m.path, url: icons.get(m.path) });
     return;
   }
   if (m.type === 'error') { console.error('collector:', m.where, m.message); return; }
@@ -119,21 +126,23 @@ function onMessage(m) {
   delete s.groups;
   for (const a of s.apps) { delete a.name; delete a.about; }
   for (const a of s.apps) if (a.path && !icons.has(a.path)) { icons.set(a.path, null); collector.requestIcon(a.path); }
-  if (win && !win.isDestroyed() && win.isVisible()) win.webContents.send('snapshot', s);
+  if (!win.isDestroyed() && win.isVisible()) tell('snapshot', s);
 }
 
 function start() {
   settings = loadSettings();
   geo = new Geo(path.join(nativeDir, 'geo'));
-  model = new Model({ geo, selfPid: process.pid });
+  const names = new Resolver({ timeout: 1500, tries: 2 }); // routers carry their city in their names
+  model = new Model({ geo, selfPid: process.pid, ask: ip => collector.requestTrace(ip), resolve: ip => names.reverse(ip) });
+  model.paths.enabled = settings.trace !== false;
   model.lang = settings.lang;
   model.region = app.getLocaleCountryCode() || null;
   narrator = new Narrator();
   collector = new Collector(path.join(nativeDir, 'pulse-collector.exe'));
   collector.on('message', onMessage);
   collector.on('exact-state', pushState);
-  collector.on('exact-error', text => win?.webContents.send('notice', STR[settings.lang].errors[text.split(':')[0]] + (text.split(':')[1] ?? '')));
-  collector.on('fatal', text => win?.webContents.send('notice', `${STR[settings.lang].errors.fatal} ${text}`));
+  collector.on('exact-error', text => tell('notice', STR[settings.lang].errors[text.split(':')[0]] + (text.split(':')[1] ?? '')));
+  collector.on('fatal', text => tell('notice', `${STR[settings.lang].errors.fatal} ${text}`));
 
   const icon = nativeImage.createFromPath(path.join(root, 'assets', 'icon.png'));
   const d = targetDisplay();
@@ -167,4 +176,4 @@ function start() {
 }
 
 app.on('window-all-closed', () => app.quit());
-app.on('before-quit', () => collector?.stop());
+app.on('before-quit', () => { closing = true; collector?.stop(); });

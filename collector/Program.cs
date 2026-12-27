@@ -50,6 +50,7 @@ namespace PcPulse
                 while ((line = r.ReadLine()) != null)
                 {
                     if (line.StartsWith("icon\t")) icons.Request(line.Substring(5));
+                    else if (line.StartsWith("trace\t")) Trace.Request(line.Substring(6));
                     else if (line == "quit") break;
                 }
                 Environment.Exit(0);
@@ -58,6 +59,7 @@ namespace PcPulse
             stdin.Start();
 
             Route.Start();
+            Trace.Start();
             new Sampler().Loop(interval);
             return 0;
         }

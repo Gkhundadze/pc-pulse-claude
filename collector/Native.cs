@@ -109,6 +109,8 @@ namespace PcPulse
         [DllImport("iphlpapi.dll")]
         public static extern int GetBestInterface(uint destAddr, out int ifIndex);
         [DllImport("iphlpapi.dll")]
+        public static extern int GetIpForwardTable(byte[] table, ref int size, bool sort);
+        [DllImport("iphlpapi.dll")]
         public static extern int GetIfTable2(out IntPtr table);
         [DllImport("iphlpapi.dll")]
         public static extern void FreeMibTable(IntPtr table);

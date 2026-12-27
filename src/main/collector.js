@@ -36,6 +36,7 @@ class Collector extends EventEmitter {
   }
 
   requestIcon(path) { this.child.stdin.write(`icon\t${path}\n`); }
+  requestTrace(ip) { this.child.stdin.write(`trace\t${ip}\n`); }
 
   startExact() {
     if (this.exactState !== 'off') return;

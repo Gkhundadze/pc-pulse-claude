@@ -11,7 +11,8 @@ import { Backdrop } from './backdrop.js';
 import { Fireworks, FlowField, LANE, Pipes } from './flow.js';
 import { Globe, GLOBE_POS, GLOBE_R } from './globe.js';
 import { BEHIND, Disc, Mirror } from './ground.js';
-import { Laptop, NIC, PARTS } from './laptop.js';
+import { BITS, Laptop, LINES, NIC, PARTS } from './laptop.js';
+import { D, Pcb, SPOTS, W, Y } from './pcb.js';
 import { CARD } from './lines.js';
 import { Network, ROUTER } from './network.js';
 import { Orbs } from './orbs.js';
@@ -107,7 +108,8 @@ export class Stage {
     this.hit = [];
     this.threads = new Threads(this);
     const hidden = (geo, id) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ visible: false })); m.userData.pick = { type: 'part', id }; this.hit.push(m); this.scene.add(m); return m; };
-    for (const [id, w, d, h] of [['cpu', 1.8, 1.8, 0.9], ['ram', 2.1, 1.8, 0.4], ['gpu', 2.1, 1.8, 0.5], ['disk', 2.4, 1, 0.4], ['net', 1.8, 1.2, 0.8]]) hidden(new THREE.BoxGeometry(w, h, d), id).position.copy(PARTS[id]).setY(0.25 + h / 2);
+    for (const [id, w, d, h] of [['cpu', 1.8, 1.8, 0.9], ['ram', 2.1, 1.8, 0.4], ['gpu', 0.96, 1.6, 0.4], ['disk', 2.4, 1, 0.4], ['net', 1.9, 1.0, 0.7]]) hidden(new THREE.BoxGeometry(w, h, d), id).position.copy(PARTS[id]).setY(0.25 + h / 2);
+    for (const [id, [h, of]] of Object.entries(BITS)) { const [x, z, w, d] = SPOTS[id], m = hidden(new THREE.BoxGeometry(w, h, d), id); m.position.set(x, Y + h / 2, z); m.userData.pick = { type: 'bit', id, of }; }
     hidden(new THREE.TubeGeometry(new THREE.CubicBezierCurve3(this.net.plugged, ...this.net.path.slice(1)), 40, 0.2, 6), 'cable');
     this.threads.hubs.isp.group.add(hidden(new THREE.BoxGeometry(2, 1.3, 1), 'provider'));
 
@@ -168,7 +170,7 @@ export class Stage {
   set(s, screenText) {
     this.laptop.set(s);
     this.laptop.drawScreen(s.cpu.total, screenText);
-    this.globe.setCountries(s.countries, s.provider.at);
+    this.globe.setPlaces(s.places, s.provider.at);
     this.net.set(s.net);
     this.back.u.uWarm.value += (Math.max(0, s.cpu.total / 100 - 0.5) * 2 - this.back.u.uWarm.value) * 0.3;
     this.stars.sync(s.stars);
@@ -247,7 +249,7 @@ export class Stage {
     const r = this.routes.open(key, this.clock);
     if (!r) return null;
     r.globe = globe;
-    if (r.stamp !== stamp) { const fresh = r.stamp === null; r.stamp = stamp; this.routes.shape(r, make()); if (fresh) r.from = null; this.routes.write(r, this.bend); }
+    if (r.stamp !== stamp) { const fresh = r.stamp === null; r.stamp = stamp; this.routes.shape(r, make(r)); if (fresh) r.from = null; this.routes.write(r, this.bend); }
     else if (this.morph < 1) this.routes.write(r, this.bend);
     return r;
   }
@@ -320,24 +322,41 @@ export class Stage {
 
   // ------------------------------------------------------------------ camera
   fly(pos, at, dur = 1.3) { this.flight = { t: 0, dur, p0: this.camera.position.clone(), a0: this.controls.target.clone(), p1: pos.clone(), a1: at.clone() }; }
-  home() { this.free = false; this.sway = 0; this.fly(HOME.pos.clone().multiplyScalar(Math.max(1, 1.72 / this.camera.aspect)), HOME.at); }
+  home() { this.globe.hold = false; this.free = false; this.sway = 0; this.fly(HOME.pos.clone().multiplyScalar(Math.max(1, 1.72 / this.camera.aspect)), HOME.at); }
 
   // Fly up to a thing; after that, dragging circles around it.
   focus(sel) {
     if (!sel) return;
     let at, dir, dist;
+    if (sel.type === 'node' || sel.type === 'way' || sel.type === 'globe') { this.approach(sel); return; }
     if (sel.type === 'app') {
       const o = this.orbs.map.get(sel.id);
       if (!o) return;
       at = o.pos.clone(); dist = 4.2 + o.r * 3;
       dir = V(Math.sign(at.x) * 0.45, 0.32, Math.max(0.5, at.z * 0.15) + 0.5);
-    } else if (sel.type === 'globe') { at = GLOBE_POS.clone(); dist = GLOBE_R * 3.1; dir = V(0.12, 0.30, 1); }
-    else if (sel.id === 'router') { at = ROUTER.clone().setY(1.3); dist = 6.5; dir = V(0.35, 0.40, 1); }
+    } else if (sel.id === 'router') { at = ROUTER.clone().setY(1.3); dist = 6.5; dir = V(0.35, 0.40, 1); }
     else if (sel.id === 'provider') { at = this.threads.world.at.clone(); dist = 8; dir = this.threads.world.n.clone().multiplyScalar(0.8).add(V(0.15, 0.25, 0.9)); }
     else if (sel.id === 'cable') { at = V(4.9, 0.3, -1.1); dist = 10.5; dir = V(1, 0.55, 0.3); } // from outside, so no figure stands in front
     else { at = PARTS[sel.id].clone(); dist = sel.id === 'net' ? 6 : 5; dir = V(at.x * 0.12, 0.85, 1); }
     this.free = true;
     this.fly(at.clone().addScaledVector(dir.normalize(), dist), at);
+  }
+
+  // The Earth stops turning and the camera comes close enough to see one station, one way, or everything that is connected.
+  approach(sel) {
+    const ways = this.threads.ways, spin = this.globe.spin.matrixWorld, one = sel.type === 'node' && ways.nodes.get(sel.id);
+    const list = one ? [one] : (sel.type === 'way' ? (ways.paths.get(sel.id)?.nodes ?? []).map(id => ways.nodes.get(id)).filter(Boolean) : [...ways.nodes.values()].filter(o => o.want));
+    const dirs = [...list.map(o => o.n), ...(one ? [] : [this.threads.home.n])].map(n => n.clone().transformDirection(spin));
+    this.globe.hold = true;
+    this.free = true;
+    if (!list.length) { this.fly(GLOBE_POS.clone().addScaledVector(V(0.10, 0.28, 1).normalize(), GLOBE_R * 4), GLOBE_POS); return; }
+    const mid = dirs.reduce((v, d) => v.add(d), V(0, 0, 0)).normalize(), wide = Math.max(...dirs.map(d => d.angleTo(mid)));
+    const at = mid.clone().multiplyScalar(GLOBE_R * Math.cos(Math.min(1.35, wide)) * 0.96).add(GLOBE_POS), free = 1 - Math.min(0.55, (this.inset.l + this.inset.r) / this.w);
+    const dist = one ? 4.4 : Math.max(3.4, GLOBE_R * Math.sin(Math.min(1.45, wide + 0.12)) * 4.2 / Math.min(1, this.camera.aspect * free) + 0.8);
+    const axis = V(0, 1, 0).transformDirection(spin), south = axis.addScaledVector(mid, -axis.dot(mid)).normalize().negate(), lean = one ? 0.85 : Math.max(0, 0.7 - wide * 0.8); // from the south and from the side: the figures stand upright
+    const pos = at.clone().addScaledVector(mid.clone().multiplyScalar(Math.cos(lean)).addScaledVector(south, Math.sin(lean)), dist);
+    pos.y = Math.max(0.6, pos.y);
+    this.fly(pos, at, 1.8);
   }
 
   steer(dt) {
@@ -382,7 +401,7 @@ export class Stage {
     const b = this.back.u;
     b.uTime.value = t; b.uBeat.value = this.phase % 1; b.uLoad.value = load;
     this.laptop.update(t, dt, this.phase);
-    this.globe.update(t, dt);
+    this.globe.update(t, dt, this.threads.ways.zoom);
     this.routes.globe.copy(this.globe.spin.matrixWorld);
     this.net.update(t, dt);
     this.stars.update(t, dt, this.px);
@@ -428,7 +447,13 @@ export class Stage {
     this.ray.setFromCamera(new THREE.Vector2(x / this.w * 2 - 1, 1 - y / this.h * 2), this.camera);
     const balls = [...this.orbs.map.values()].filter(o => !o.leaving).map(o => o.ball);
     const hit = this.ray.intersectObjects([...balls, ...this.hit, this.laptop.panel, this.net.routerHit, this.globe.body], false)[0];
-    if (hit) return hit.object.userData.pick;
+    const what = hit?.object.userData.pick, { origin: o, direction: d } = this.ray.ray, far = (Y - o.y) / d.y; // where the look meets the board
+    if (far > 0 && far < (hit?.distance ?? Infinity)) {
+      const bx = o.x + d.x * far, bz = o.z + d.z * far, line = Math.abs(bx) < W / 2 && Math.abs(bz) < D / 2 && Pcb.near(bx, bz);
+      if (line) return { type: 'bit', id: `line-${line}`, of: LINES[line] };
+    }
+    if (!what || what.type === 'globe' || what.id === 'provider') { const id = this.threads.ways.pick(x, y); if (id) return { type: 'node', id }; }
+    if (what) return what;
     const star = this.stars.pick(x, y, this.camera, this.w, this.h);
     return star ? { type: 'star', ...star } : null;
   }
@@ -451,13 +476,13 @@ export class Stage {
     return [x, y, d];
   }
 
-  labelPoint(id) { // where the name of a part floats
-    const at = { cpu: [0, 0.05, 1.12], ram: [0, 0.05, 1.08], gpu: [0, 0.05, 1.05], disk: [0, 0.05, 0.6], net: [0, 0.05, 0.78] }[id];
+  labelPoint(id, k = 0) { // where the name of a part floats; the long cable has several places for it
+    const at = { cpu: [0, 0.05, 0.97], ram: [0, 0.05, 0.86], gpu: [0, 0.05, 0.84], disk: [0, 0.05, 0.42], net: [0, 0.05, 0.78] }[id];
     this.lp ??= V(0, 0, 0);
     if (at) return this.lp.copy(PARTS[id]).add(this.tmp.set(...at));
     if (id === 'router') return this.lp.copy(ROUTER).setY(0.15).add(this.tmp.set(0.35, 0, 1.0));
-    if (id === 'provider') return this.lp.copy(this.threads.world.at).addScaledVector(this.threads.world.n, -0.72);
-    return this.lp.set(6.05, 0.1, 0.4);
+    if (id === 'provider') return this.lp.copy(this.threads.world.at);
+    return new THREE.CubicBezierCurve3(...this.net.path).getPoint([0.42, 0.25, 0.62, 0.8, 0.12][k], this.lp);
   }
   pixels(r, at) { return r * this.camera.projectionMatrix.elements[5] * this.h * 0.5 / this.camera.position.distanceTo(at); }
 }

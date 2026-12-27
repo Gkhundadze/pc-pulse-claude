@@ -21,11 +21,11 @@ class Geo {
     if (r) return r;
     const v = net.isIP(ip);
     const key = v === 4 ? v4(ip) : v === 6 ? v6(ip) : null;
-    if (key === null || isPrivate(ip)) r = { org: null, cc: null, local: true };
+    if (key === null || isPrivate(ip)) r = { org: null, cc: null, local: true, wide: false };
     else {
       const org = this.find(v === 4 ? this.t.asn4 : this.t.asn6, key);
       const cc = this.find(v === 4 ? this.t.cc4 : this.t.cc6, key);
-      r = { org: org ? prettyOrg(org) : null, cc, local: false };
+      r = { org: org ? prettyOrg(org) : null, cc, local: false, wide: WIDE.test(org ?? '') };
     }
     if (this.cache.size > 5000) this.cache.clear();
     this.cache.set(ip, r);
@@ -72,8 +72,11 @@ const KNOWN = [
   [/google|youtube/i, 'Google'], [/microsoft/i, 'Microsoft'], [/amazon|aws/i, 'Amazon'], [/cloudflare/i, 'Cloudflare'],
   [/akamai/i, 'Akamai'], [/fastly/i, 'Fastly'], [/facebook|meta platforms/i, 'Meta (Facebook)'], [/apple/i, 'Apple'], [/valve/i, 'Valve (Steam)'],
   [/telegram/i, 'Telegram'], [/zoom/i, 'Zoom'], [/discord/i, 'Discord'], [/anthropic/i, 'Anthropic'], [/github/i, 'GitHub'], [/netflix/i, 'Netflix'],
+  [/^vodafone|cable and wireless/i, 'Vodafone'], [/arelion|telia (company|carrier)/i, 'Arelion'], [/^cogent comm/i, 'Cogent'], [/^level ?3 (comm|parent|carrier|lumen)|^lumen tech|centurylink/i, 'Lumen'], [/hurricane electric/i, 'Hurricane Electric'], [/^ntt (america|comm|global)/i, 'NTT'], [/seabone|sparkle/i, 'Sparkle'],
   [/spotify/i, 'Spotify'], [/twitch/i, 'Twitch'], [/tiktok|bytedance/i, 'TikTok'], [/oracle/i, 'Oracle'], [/digitalocean/i, 'DigitalOcean'], [/hetzner/i, 'Hetzner'], [/ovh/i, 'OVH'],
 ];
+// Networks that span many countries: where the address is registered says nothing about where the router stands.
+const WIDE = /^vodafone group|cable (and|&) wireless|arelion|telia (company|carrier)|^cogent comm|^level ?3 |^lumen tech|centurylink|^gtt|^ntt (america|comm|global)|sparkle|seabone|hurricane electric|^tata comm|telxius|zayo|pccw|^\W*(jsc ")?retn|liberty global|^orange s\.a|core-backbone|google|microsoft|amazon|akamai|cloudflare|fastly|facebook|meta platforms|apple|netflix/i;
 function prettyOrg(s) {
   for (const [re, name] of KNOWN) if (re.test(s)) return name;
   return s.replace(/,?\s+(Inc|LLC|Ltd|Limited|Corp|Corporation|GmbH|S\.?A\.?|B\.?V\.?|Co|PLC|JSC|AS|AB|Pty)\.?(?=$|,|\s)/gi, '').replace(/[,\s.]+$/, '').slice(0, 34) || s;

@@ -23,7 +23,7 @@ namespace PcPulse
         private static readonly object Lock = new object();
         private static HashSet<IPAddress> _local = new HashSet<IPAddress>();
         private static Native.EventRecordCallback _cb; // must stay referenced
-        private static IntPtr _props;
+        private static IntPtr _props, _flush;
         private static ulong _consumer;
 
         public static int Run(string pipeName, Action<Stream> setOut)
@@ -55,7 +55,9 @@ namespace PcPulse
             int n = 0;
             while (true)
             {
-                Thread.Sleep(1000); // Emit exits the process when the pipe closes
+                Thread.Sleep((int)Math.Max(100, 950 - (DateTime.UtcNow - last).TotalMilliseconds)); // Emit exits the process when the pipe closes
+                Native.ControlTraceW(0, Session, _flush, 3); // EVENT_TRACE_CONTROL_FLUSH: Windows hands over what it still keeps in its buffers
+                Thread.Sleep(50);
                 DateTime now = DateTime.UtcNow;
                 double dt = Math.Max(0.05, (now - last).TotalSeconds);
                 last = now;
@@ -63,7 +65,7 @@ namespace PcPulse
 
                 Dictionary<string, Flow> flows;
                 lock (Lock) { flows = _flows; _flows = new Dictionary<string, Flow>(); }
-                StringBuilder b = new StringBuilder("{\"type\":\"exact\",\"net\":[");
+                StringBuilder b = new StringBuilder("{\"type\":\"exact\",\"dt\":" + Json.Num(dt) + ",\"net\":[");
                 bool first = true;
                 foreach (KeyValuePair<string, Flow> kv in flows)
                 {
@@ -85,7 +87,7 @@ namespace PcPulse
                         foreach (KeyValuePair<int, long[]> kv in cur)
                         {
                             long[] o;
-                            if (!prev.TryGetValue(kv.Key, out o) || o[2] != kv.Value[2]) continue;
+                            if (!prev.TryGetValue(kv.Key, out o) || o[2] != kv.Value[2]) o = new long[3]; // it has just started, so everything it did is new
                             long r = (long)((kv.Value[0] - o[0]) / dt), w = (long)((kv.Value[1] - o[1]) / dt);
                             if (r <= 0 && w <= 0) continue;
                             if (!first) b.Append(',');
@@ -158,6 +160,10 @@ namespace PcPulse
                 Native.ControlTraceW(0, Session, _props, 1);
             }
             if (rc != 0) return rc;
+            byte[] copy = new byte[total]; // Windows writes into this block at every call, so stopping keeps its own
+            Marshal.Copy(_props, copy, 0, total);
+            _flush = Marshal.AllocHGlobal(total);
+            Marshal.Copy(copy, 0, _flush, total);
             rc = Native.EnableTraceEx2(session, ref KernelNetwork, 1, 5, 0, 0, 0, IntPtr.Zero);
             if (rc != 0) StopSession();
             return rc;

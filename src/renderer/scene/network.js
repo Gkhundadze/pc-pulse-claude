@@ -60,7 +60,7 @@ export class Network {
   buildCable(env) {
     // the same curve is used by the shader and by the particles that run inside it
     this.path = [new THREE.Vector3(), new THREE.Vector3(6.4, 0.02, 1.9), new THREE.Vector3(7.0, 0.05, -2.6), new THREE.Vector3(5.75, 0.2, -4.35)];
-    this.plugged = new THREE.Vector3(PORT.x + 0.32, PORT.y, PORT.z);
+    this.plugged = new THREE.Vector3(PORT.x + 0.10, PORT.y - 0.005, PORT.z); // its front sits inside the socket
     this.loose = new THREE.Vector3(PORT.x + 1.15, 0.07, PORT.z + 0.75);
     this.path[0].copy(this.loose);
     const seg = 140, ring = 12, pos = [], idx = [];

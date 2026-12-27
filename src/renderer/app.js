@@ -59,14 +59,16 @@ async function main() {
     if (e.buttons) { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) { down.moved = true; world.className = 'drag'; } return; }
     const p = target(e), app = p?.type === 'app' && last?.apps.find(a => a.id === p.id);
     stage.orbs.hovered = p?.type === 'app' ? p.id : null;
-    world.className = p && p.type !== 'star' ? 'point' : '';
+    world.className = p && p.type !== 'star' && (p.type !== 'bit' || p.of) ? 'point' : '';
     if (app) hud.tip(e.clientX, e.clientY, app.what, T.more);
     else if (p?.type === 'star') hud.tip(e.clientX, e.clientY, p.name, T.pid(p.pid));
+    else if (p?.type === 'node') { const n = hud.nodes.get(p.id); if (n) hud.tip(e.clientX, e.clientY, T.roles[n.role][0], [n.org, hud.placeOf(n)].filter(Boolean).join(', ')); }
     else if (p?.type === 'globe') hud.tip(e.clientX, e.clientY, T.internet, T.all);
+    else if (p?.type === 'bit') hud.tip(e.clientX, e.clientY, ...T.bits[p.id]);
     else if (p?.type === 'part') hud.tip(e.clientX, e.clientY, T.parts[p.id][0], T.more);
     else hud.tip();
   });
-  addEventListener('pointerup', () => { if (down && !down.moved && down.button === 0) hud.select(down.hit); down = null; world.className = ''; });
+  addEventListener('pointerup', () => { if (down && !down.moved && down.button === 0) { const h = down.hit; if (h?.type !== 'bit') hud.select(h); else if (h.of) hud.select({ type: 'part', id: h.of }); } down = null; world.className = ''; });
   world.addEventListener('pointerleave', () => { stage.orbs.hovered = null; hud.tip(); });
   world.addEventListener('contextmenu', e => e.preventDefault());
 

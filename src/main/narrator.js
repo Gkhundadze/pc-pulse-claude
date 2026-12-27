@@ -16,7 +16,7 @@ const say2 = f => ({ ka: f('ka'), en: f('en') });
 class Narrator {
   constructor() {
     this.known = null;       // programs seen so far
-    this.servers = null;     // app|org|country seen so far
+    this.servers = null;     // app|org seen so far
     this.cool = new Map();   // event key -> tick when it may repeat
     this.tick = 0;
     this.id = 0;
@@ -50,9 +50,9 @@ class Narrator {
     const seen = new Set();
     for (const g of all) for (const h of g.hosts.values()) {
       if (h.local || !h.org) continue;
-      const key = `${g.id}|${h.org}|${h.cc}`;
+      const key = `${g.id}|${h.org}`;
       seen.add(key);
-      if (this.servers && !this.servers.has(key)) say(`srv:${key}`, 300, 3, { type: 'net', app: g.id, title: g.name, text: say2(l => (l === 'ka' ? `დაუკავშირდა ახალ სერვერს: ${h.org}${h.cc ? ', ' + countryName(h.cc, l) : ''}.` : `Connected to a new server: ${h.org}${h.cc ? ', ' + countryName(h.cc, l) : ''}.`)) });
+      if (this.servers && !this.servers.has(key)) say(`srv:${key}`, 300, 3, { type: 'net', app: g.id, title: g.name, text: say2(l => (l === 'ka' ? `დაუკავშირდა ახალ სერვერს: ${h.org}.` : `Connected to a new server: ${h.org}.`)) });
     }
     this.servers = this.servers ? new Set([...this.servers, ...seen]) : seen;
     if (this.servers.size > 4000) this.servers = seen;
@@ -60,7 +60,7 @@ class Narrator {
     for (const a of s.apps) {
       if (a.id === 'self') continue;
       const h = a.hosts.find(x => !x.local);
-      const from = l => (h ? `: ${h.org}${h.cc ? `, ${countryName(h.cc, l)}` : ''}.` : '.');
+      const from = l => (h ? `: ${h.org}${h.cc && h.known ? `, ${countryName(h.cc, l)}` : ''}.` : '.');
       const ev = (key, wait, weight, type, f) => say(`${key}:${a.id}`, wait, weight, { type, app: a.id, title: a.name, text: say2(f) });
       if (a.fg && this.fg !== a.id) { if (this.fg !== null) ev('fg', 25, 4, 'input', l => (l === 'ka' ? 'ახლა ამას იყენებ: კომპიუტერი ჯერ მას ემსახურება.' : 'You are using this now, so it is served first.')); this.fg = a.id; }
       if (a.down > 60 * KB) ev('down', 40, a.down > MB ? 7 : 4, 'down', l => (l === 'ka' ? (h ? 'იწერს' : 'იწერს ინტერნეტიდან') : 'Downloading') + from(l));

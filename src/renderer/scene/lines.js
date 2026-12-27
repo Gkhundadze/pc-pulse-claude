@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { bezier } from './routes.js';
 
-// Every program has its own line to the internet: program -> network card -> router -> provider -> country.
+// Every program has its own line to the internet: program -> network card -> router -> provider -> stations on the way -> server.
 // Lines run side by side in fixed lanes, one lane per seat, and every station has one port per lane.
 export const LANES = 10, OTHERS = 9; // nine programs and one lane for everything that is not on the screen
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -44,30 +44,53 @@ export const toVec = (lat, lon, r = 1) => {
   return V(Math.cos(a) * Math.sin(b), Math.sin(a), Math.cos(a) * Math.cos(b)).multiplyScalar(r);
 };
 export const MAST = 0.72; // height of the provider's station above the ground
-export function station(at, radius) {
+export function station(at, radius, step = 0.165) {
   const n = toVec(at[0], at[1]);
-  return { n, at: n.clone().multiplyScalar(radius + MAST), axis: UP.clone().cross(n).normalize(), step: 0.165 };
+  return { n, at: n.clone().multiplyScalar(radius + MAST), axis: UP.clone().cross(n).normalize(), step };
 }
 // router -> provider; `hub` is the station in world space
 export function trunkLine(lane, hub) {
   const a = port(ROUTER, lane), b = port(hub, lane), w = mid(lane), d = a.distanceTo(b);
   return bezier(a, a.clone().add(V(0.35 + w * 0.1, 1.2 + d * 0.12, -d * 0.16)), b.clone().addScaledVector(hub.n, 1 + d * 0.13).addScaledVector(hub.axis, w * 0.1), b, 48);
 }
-// provider -> country, along the curve of the Earth
-export function groundLine(lane, hub, to, radius) {
-  const n1 = toVec(to[0], to[1]), ang = hub.n.angleTo(n1), w = mid(lane), pts = [], dir = V(), next = V();
-  const slerp = (s, out) => (ang < 0.03 ? out.copy(hub.n).lerp(n1, s).normalize() : out.copy(hub.n).multiplyScalar(Math.sin((1 - s) * ang) / Math.sin(ang)).addScaledVector(n1, Math.sin(s * ang) / Math.sin(ang)).normalize());
-  let flip = 0;
-  for (let i = 0; i <= 56; i++) {
-    const s = i / 56;
-    slerp(s, dir); slerp(Math.min(1, s + 0.01), next);
-    if (s > 0.98) slerp(1, next), slerp(0.98, dir);
-    const side = ang < 0.12 ? hub.axis.clone() : dir.clone().cross(next.sub(dir)).normalize();
-    flip ||= side.dot(hub.axis) < 0 ? -1 : 1;
-    slerp(s, dir);
-    const h = mix(radius + MAST, radius * 1.012, s) + Math.sin(Math.PI * s) * (0.05 + ang * 0.26);
-    const away = hub.axis.clone().multiplyScalar(hub.step).lerp(side.multiplyScalar(flip * mix(0.12, 0.03, soft(s, 0.45, 1))), soft(s, 0, 0.3));
-    pts.push(dir.clone().multiplyScalar(h).addScaledVector(away, w));
+const slerp = (a, b, ang, s, out) => (ang < 0.02 ? out.copy(a).lerp(b, s).normalize() : out.copy(a).multiplyScalar(Math.sin((1 - s) * ang) / Math.sin(ang)).addScaledVector(b, Math.sin(s * ang) / Math.sin(ang)).normalize());
+
+// One leg between two stations along the curve of the Earth. Over land it is an arc; a cable in the sea keeps to the surface.
+// from: height at its start; shift(s, side, dir): what to add sideways
+export function legLine(n0, n1, sea, radius, height, steps, from = height, shift = null) {
+  const ang = n0.angleTo(n1), pts = [], dir = V(), next = V(), side = V();
+  for (let i = 0; i <= steps; i++) {
+    const s = i / steps;
+    slerp(n0, n1, ang, Math.min(s, 0.985), dir); slerp(n0, n1, ang, Math.min(s, 0.985) + 0.015, next);
+    side.copy(dir).cross(next.sub(dir));
+    if (side.lengthSq() < 1e-14) side.copy(dir).cross(UP); // both ends stand on the same spot
+    side.normalize();
+    slerp(n0, n1, ang, s, dir);
+    const base = mix(from, height, sea ? soft(s, 0, 0.2) : s), h = sea ? mix(base, 0.024, soft(s, 0.02, 0.16) * (1 - soft(s, 0.84, 0.98))) : base + Math.sin(Math.PI * s) * Math.min(0.75, 0.02 + ang * 0.24);
+    const p = dir.clone().multiplyScalar(radius + h);
+    if (shift) { shift(s, side, p); if (p.length() < radius + h) p.setLength(radius + h); } // aside, but never into the ground
+    pts.push(p);
   }
   return pts;
+}
+
+// provider -> station -> station -> server. stops: [{ n: direction from the middle of the Earth }], off: how far aside this program runs on each leg.
+// Returns the points, the index of every stop among them, and the leg each point belongs to.
+export function wayLine(lane, hub, stops, off, sea, radius, height) {
+  const pts = [], marks = [], leg = [];
+  let from = hub.n;
+  stops.forEach((stop, k) => {
+    const first = k === 0, steps = Math.max(10, Math.min(56, Math.round(from.angleTo(stop.n) * 46) + 10));
+    let flip = 0;
+    const line = legLine(from, stop.n, sea[k], radius, height, steps, first ? MAST : height, (s, side, p) => {
+      flip ||= side.dot(hub.axis) < 0 ? -1 : 1; // the lanes keep their order when they leave the provider
+      const out = off[k] * (0.3 + 0.7 * soft(s, 0, 0.22) * (1 - soft(s, 0.78, 1)));
+      if (first) p.addScaledVector(hub.axis, mid(lane) * hub.step * (1 - soft(s, 0, 0.35))).addScaledVector(side, flip * out * soft(s, 0, 0.35));
+      else p.addScaledVector(side, out);
+    });
+    for (const p of first ? line : line.slice(1)) { pts.push(p); leg.push(k); }
+    marks.push(pts.length - 1);
+    from = stop.n;
+  });
+  return { pts, marks, leg };
 }

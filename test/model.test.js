@@ -66,6 +66,23 @@ test('exact numbers replace the estimate while they are fresh', () => {
   assert.equal(s.exact, false);
 });
 
+test('exact mode: no second is lost or counted twice, and a closed program still gets its last bytes', () => {
+  const m = model(), row = (pid, down) => [pid, 'TCP', '1.1.1.1', 443, down, 0, 4, 0], procs = [[10, 0, 1, 0, 0, 0, 0], [20, 0, 1, 0, 0, 0, 0]];
+  m.ingest({ type: 'exact', dt: 1, net: [row(20, 6000)], disk: [] });
+  m.ingest({ type: 'exact', dt: 3, net: [row(20, 2000), row(10, 4000)], disk: [[20, 0, 400]] });
+  let s = m.snapshot(tick({ procs }));
+  assert.deepEqual([app(s, 'zzz').down, app(s, 'chrome').down, app(s, 'zzz').write], [3000, 3000, 300]);
+  s = m.snapshot(tick({ procs }));
+  assert.equal(app(s, 'zzz').down, 3000); // nothing new yet: the last values stay
+  s = m.snapshot(tick({ procs: procs.slice(0, 1) })); // the program has closed
+  m.ingest({ type: 'exact', dt: 1, net: [row(20, 9000), row(777, 5000)], disk: null });
+  s = m.snapshot(tick({ procs: procs.slice(0, 1) }));
+  assert.equal(s.groups.get('zzz').down, 9000);
+  assert.equal(s.groups.get('windows')?.down ?? 0, 0); // nobody knows 777, so nobody gets its bytes
+  for (let i = 0; i < 4; i++) { m.ingest({ type: 'exact', dt: 1, net: [], disk: null }); s = m.snapshot(tick({ procs: procs.slice(0, 1) })); }
+  assert.equal(s.groups.has('zzz'), false);
+});
+
 test('at most nine figures, and they keep their places', () => {
   const m = new Model({ geo, selfPid: 900 }), items = [], procs = [];
   for (let i = 0; i < 30; i++) { items.push({ pid: 100 + i, ppid: 1, name: `p${i}.exe`, path: `D:\\p${i}.exe`, desc: `P${i}` }); procs.push([100 + i, i / 10, 1e6, 0, 0, 0, 0]); }
@@ -121,10 +138,79 @@ test('both languages have the same texts', async () => {
   assert.deepEqual(en, ka);
 });
 
+// ------------------------------------------------------------------ the way through the internet
+const { Paths, build, distance } = require('../src/main/paths');
+const { cityOf, exchangeOf } = require('../src/main/cities');
+const BOOK = { '192.0.2': { local: true }, '198.51.100': { org: 'Home Net', cc: 'GE' }, '203.0.113': { org: 'Arelion', cc: 'SE', wide: true }, '20.1.1': { org: 'Acme', cc: 'US' }, '20.2.2': { org: 'Google', cc: 'US' }, '20.3.3': { org: 'Cloudflare', cc: 'US' } };
+const book = { lookup: ip => ({ org: null, cc: null, ...BOOK[ip.split('.').slice(0, 3).join('.')] }), centers: { GE: [42, 43.5], US: [38, -97], SE: [62, 15] } };
+const HOME = { at: [42, 43.5], cc: 'GE', org: 'Home Net' };
+
+test('cities are read from the names of routers, and only when it is sure', () => {
+  const at = n => cityOf(n)?.name.en;
+  assert.equal(at('ffm-bb1-link.ip.twelve99.net'), 'Frankfurt'); assert.equal(at('win-bb2-link.ip.twelve99.net'), 'Vienna');
+  assert.equal(at('ae1.fra10.example.net'), 'Frankfurt'); assert.equal(at('lga34s32-in-f14.1e100.net'), 'New York');
+  for (const n of [null, '', 'www.example.com', 'bus.example.net', 'led.example.net', 'core.var.example.net', 'host-1-2-3-4.example.net']) assert.equal(at(n), undefined, String(n));
+  assert.equal(exchangeOf('80.81.192.10')?.city.name.en, 'Frankfurt'); assert.equal(exchangeOf('8.8.8.8'), null); assert.equal(exchangeOf('garbage'), null);
+});
+
+test('stations on the way: who they are, what for, and where', () => {
+  const way = build({ ip: '20.1.1.9', end: 130, name: 'lb-7.iad.acme.net', hops: [
+    [1, '192.0.2.1', 1, null], [2, '198.51.100.1', 3, null], [3, '203.0.113.1', 30, 'ae1-xcr1.tuz.cw.net'], [4, '203.0.113.2', 48, 'ffm-bb1-link.ip.twelve99.net'],
+    [5, '203.0.113.3', 52, 'ffm-b5-link.ip.twelve99.net'], [6, '203.0.113.4', 128, 'acme-ic-1.nyc.example.net'], [7, '20.1.1.1', 129, null]] }, book, HOME);
+  assert.deepEqual(way.nodes.slice(0, 2).map(n => [n.role, n.org, n.city.name.en]), [['transit', 'Arelion', 'Istanbul'], ['transit', 'Arelion', 'Frankfurt']]); // two routers in one city are one station
+  assert.equal(way.end.role, 'balancer');
+  assert.ok([...way.nodes, way.end].some(n => n.sea) && !way.nodes[1].sea); // Istanbul to Frankfurt is on land, America is behind the ocean
+  assert.ok([...way.nodes, way.end].every(n => n.at.every(Number.isFinite) && n.id));
+});
+
+test('nothing stands farther away than light could travel', () => {
+  const near = build({ ip: '20.3.3.3', end: 4, name: null, hops: [[1, '192.0.2.1', 1, null], [2, '198.51.100.1', 3, null]] }, book, HOME).end;
+  assert.deepEqual([near.role, near.cc, near.near], ['cdn', 'GE', true]); // registered in America, answers in 4 ms
+  const liar = build({ ip: '20.2.2.2', end: 30, name: 'x.nyc01.google.net', hops: [[2, '198.51.100.1', 3, null], [3, '203.0.113.1', 28, 'ae1-xcr1.tuz.cw.net']] }, book, HOME);
+  for (const n of [...liar.nodes, liar.end]) assert.ok(distance(HOME.at, n.at) - 300 <= (n.ms + 1) * 100, n.org);
+  const silent = build({ ip: '20.1.1.9', end: null, name: null, hops: [] }, book, HOME);
+  assert.ok(silent.end.at.every(Number.isFinite));
+});
+
+test('servers are asked gently: two at once, neighbours once, nothing when it is switched off', async () => {
+  const asked = [];
+  let t = 1e6;
+  const p = new Paths({ geo: book, ask: ip => asked.push(ip), resolve: async () => [], now: () => t });
+  const all = ['20.1.1.9', '20.1.1.10', '20.2.2.2', '20.3.3.3'];
+  p.want(all); p.want(all);
+  assert.deepEqual(asked, ['20.1.1.9', '20.2.2.2']);
+  assert.equal(p.of('20.1.1.9', HOME).end.guess, true); // drawn from the address book until the answer is here
+  await p.ingest({ ip: '20.1.1.9', end: 130, hops: [[2, '198.51.100.1', 3], [3, '20.1.1.1', 129]] });
+  assert.equal(p.of('20.1.1.10', HOME).end.ms, 130);
+  p.want(all);
+  assert.deepEqual(asked, ['20.1.1.9', '20.2.2.2', '20.3.3.3']);
+  t += 10 * 60e3; p.want(['20.1.1.9']);
+  assert.equal(asked.length, 3); // known for half an hour
+  await p.ingest({ ip: '1.2.3.4', end: 1, hops: [] }); // an answer nobody asked for
+  assert.equal(p.map.size, 3);
+  p.enabled = false; p.clear(); p.want(all);
+  assert.equal(asked.length, 3);
+  const spots = Array.from({ length: 12 }, (_, i) => p.spot({ id: `s${i}`, at: [42, 43.5] }, HOME)); // twelve stations in one city
+  spots.forEach((a, i) => { assert.ok(distance(a, HOME.at) > 400); spots.slice(0, i).forEach(b => assert.ok(distance(a, b) > 199)); });
+});
+
+// ------------------------------------------------------------------ the board
+test('lines on the board stay on it, do not touch lines of another connection, and everything has an explanation', async () => {
+  const { BUSES, D, Pcb, SPOTS, W } = await import('../src/renderer/scene/pcb.js'), { BITS, LINES, PARTS } = await import('../src/renderer/scene/laptop.js'), i18n = await import('../src/renderer/i18n.js');
+  const side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])), cross = (a, b, c, d) => side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b);
+  const parts = BUSES.flatMap((b, k) => b.lines.flatMap(p => p.slice(1).map((q, i) => [b.id, k, p[i], q])));
+  for (const [id, , a, b] of parts) for (const [x, z] of [a, b]) assert.ok(Math.abs(x) < W / 2 && Math.abs(z) < D / 2, `${id} leaves the board: ${x}, ${z}`);
+  parts.forEach(([id, , a, b], i) => parts.slice(0, i).forEach(([other, , c, d]) => { if (id !== other) assert.ok(!cross(a, b, c, d), `${id} crosses ${other} at ${a} ${b}`); }));
+  for (const id of new Set(BUSES.map(b => b.id))) assert.ok(i18n.T.bits[`line-${id}`], id);
+  for (const id in BITS) assert.ok(i18n.T.bits[id] && SPOTS[id], id);
+  for (const of of [...Object.values(LINES), ...Object.values(BITS).map(b => b[1])]) assert.ok(!of || PARTS[of], of);
+  assert.equal(Pcb.near(0.12, 0.36), 'dmi'); assert.equal(Pcb.near(-3.1, -2.1), null);
+});
+
 // ------------------------------------------------------------------ roads
 const roads = () => Promise.all([import('three'), import('../src/renderer/scene/routes.js')]);
 const SEATS = [[-5.7, 3.8, -4.4], [-6.4, 2.2, -1.2], [-5.7, 1.3, 1.9], [-3.4, 1, 4.3], [0, 0.95, 5.1], [3.4, 1, 4.3], [5.7, 1.3, 1.9], [6.5, 2.5, -1.2], [6.2, 4.3, -4.6]];
-const PLACES = [[0, 0.34, -0.62], [-2.08, 0.34, -0.72], [2.02, 0.34, -0.72], [-1.72, 0.34, 1.18], [1.95, 0.34, 1.28]];
+const PLACES = [[0, 0.34, -0.62], [-2.08, 0.34, -0.72], [1.72, 0.34, -0.66], [-1.72, 0.34, 1.18], [1.95, 0.34, 1.28]];
 
 test('roads hardly ever cross on the screen, in all three animations', async () => {
   const [THREE, { MODES, branch }] = await roads();
@@ -219,11 +305,14 @@ test('lines go from port to port, never through the Earth and never into another
       }
       const trunk = L.trunkLine(lane, hub);
       near(trunk[0], L.port(L.ROUTER, lane)); near(trunk.at(-1), L.port(hub, lane));
-      for (const to of [home, [home[0] + 0.5, home[1]], [38, -97], [51, 9], [36, 138], [-25, 134], [-home[0], home[1] - 179.9]]) {
-        const pts = L.groundLine(lane, hub, to, R);
+      // from the provider over one, two or three stations to the server
+      const ends = [home, [home[0] + 0.5, home[1]], [38, -97], [51, 9], [36, 138], [-25, 134], [-home[0], home[1] - 179.9]], tour = [[41, 29], [48.2, 16.4], [40.7, -74]];
+      for (const to of ends) for (let n = 0; n < 4; n++) for (const wet of [false, true]) {
+        const at = [...tour.slice(0, n), to], stops = at.map(([a, b]) => ({ n: L.toVec(a, b) })), { pts, marks, leg } = L.wayLine(lane, hub, stops, at.map((_, k) => (k - 1) * 0.03), at.map(() => wet), R, 0.12);
         near(pts[0], L.port(hub, lane));
-        assert.ok(pts.every(p => p.length() > R * 1.005 && p.length() < R + 3), `${home} -> ${to}: ${Math.min(...pts.map(p => p.length()))}`);
-        assert.ok(pts.at(-1).distanceTo(L.toVec(to[0], to[1], R)) < 0.25);
+        assert.equal(leg.length, pts.length); assert.equal(marks.length, at.length); assert.equal(marks.at(-1), pts.length - 1);
+        assert.ok(pts.every(p => p.length() > R * 1.002 && p.length() < R + 3), `${home} -> ${to}: ${Math.min(...pts.map(p => p.length()))}`);
+        marks.forEach((m, k) => assert.ok(pts[m].distanceTo(stops[k].n.clone().multiplyScalar(R)) < 0.3)); // it really passes every station
       }
     }
     for (const h of [L.CARD, L.ROUTER, hub]) for (let i = 1; i < L.LANES; i++) assert.ok(L.port(h, i).distanceTo(L.port(h, i - 1)) > 0.13);

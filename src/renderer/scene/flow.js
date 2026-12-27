@@ -10,6 +10,7 @@ uniform sampler2D uRoute; uniform mat4 uGlobe;
 vec3 road(float row, float s){ float x = clamp(s, 0., 1.) * ${(N - 1).toFixed(1)}, i = min(floor(x), ${(N - 2).toFixed(1)}); int r = int(row + .5);
   vec4 p = mix(texelFetch(uRoute, ivec2(int(i), r), 0), texelFetch(uRoute, ivec2(int(i) + 1, r), 0), x - i);
   return p.w > .5 ? (uGlobe * vec4(p.xyz, 1.)).xyz : p.xyz; }
+float roadLight(float row, float s){ float w = texelFetch(uRoute, ivec2(int(clamp(s, 0., 1.) * ${(N - 1).toFixed(1)} + .5), int(row + .5)), 0).w; return w > .5 ? w - 1. : 1.; } // several ways of one program over the same leg share its light
 vec4 roadMeta(float row){ return texelFetch(uRoute, ivec2(${N}, int(row + .5)), 0); }   // x: brightness, y: length
 vec3 heading(float row, float s, float d){ return normalize(road(row, s + d) - road(row, s - d) + vec3(1e-5)); }
 void frame(vec3 dir, out vec3 side, out vec3 up){ side = normalize(cross(dir, vec3(.013, 1., .021))); up = cross(side, dir); }
@@ -272,7 +273,7 @@ export class Fireworks {
 const SEG = 120, SIDES = 12, TS = 16;
 // One mesh, three looks: glass pipe, beam of light, printed trace. uLook holds the share of each.
 export class Pipes {
-  constructor(routes, max = 190) {
+  constructor(routes, max = 320) {
     this.max = max;
     const pos = [], idx = [];
     for (let i = 0; i <= SEG; i++) for (let j = 0; j <= SIDES; j++) pos.push(i / SEG, j / SIDES * Math.PI * 2, 0);
@@ -297,9 +298,10 @@ export class Pipes {
           vec3 look = vFibre > .5 ? vec3(1., 0., 0.) : mix(uLook, vec3(.0, 1., .0), aGlass.w * uLook.z), side, up; // nothing is printed in the air: a beam instead
           frame(heading(aA.x, s, .008), side, up);
           vec3 r = side * cos(a) * mix(1., 1.25, look.z) + up * sin(a) * mix(1., .05, look.z);
-          vec3 p = road(aA.x, s) + r * aA.y * mix(1., 1.35, look.y) + (side * aB.x + up * aB.y) * smoothstep(0., .04, s) * (1. - smoothstep(.96, 1., s));
+          vec3 o = road(aA.x, s); float thin = mix(1., clamp(distance(o, cameraPosition) / 14., .10, 1.), vFibre); // close to the viewer a line of light must not become a wall
+          vec3 p = o + r * aA.y * thin * mix(1., 1.35, look.y) + (side * aB.x + up * aB.y) * smoothstep(0., .04, s) * (1. - smoothstep(.96, 1., s));
           vN = normalize(mix(side * cos(a) + up * sin(a), up, look.z)); vV = cameraPosition - p;
-          vGlass = aGlass.rgb * m.x; vLight = aLight.rgb * m.x; vLook = look; vX = s * m.y; vA = a; vPower = aA.z; vSpeed = aA.w;
+          m.x *= roadLight(aA.x, s); vGlass = aGlass.rgb * m.x; vLight = aLight.rgb * m.x; vLook = look; vX = s * m.y; vA = a; vPower = aA.z; vSpeed = aA.w;
           vEnds = aLight.w > .5 ? 1. : smoothstep(0., .03, s) * (1. - smoothstep(.97, 1., s));
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
         }`,

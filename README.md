@@ -2,7 +2,7 @@
 
 Your computer from the inside, in real time. A laptop stands in the centre, the running programs float around it, and the Earth behind it is the internet. The streams between them are driven by live measurements.
 
-Every program has its own colour and its own stream. You can follow it from the program through the network card, the router and your internet provider to the country of the server.
+Every program has its own colour and its own stream. You can follow it from the program through the network card, the router, your internet provider and the networks in between to the server.
 
 ## Run the ready-made version (portable)
 
@@ -70,6 +70,8 @@ The top bar appears when you move the mouse. It has the three animations, help, 
 
 - **Streams:** a packet keeps the colour of its program all the way. Comets come in, arrows go out. The brighter and thicker the line, the more traffic it carries. Click on a program, or point at its row in the right panel, to single out its stream.
 - **Stations:** the network card, the router and the provider each have one port per program. A port flashes when a packet of that program passes.
+- **The way to the server:** data rarely goes straight from the provider to a server. The app measures the way and draws a station for every network it finds. The shape shows the purpose: a transit carrier, an internet exchange, the entrance to a company, a nearby copy (CDN), a data centre, a load balancer. Click on the Earth to see them up close, on a station to see who passes through it, or on a server in a program's panel to see its way step by step.
+- **The board:** copper lines join the parts, and light runs along them as the parts work. There is one column per processor thread; the cells of the memory chips show how full they are, and so do those of the graphics memory and the disk. Point at a small part or a line to read what it is.
 - **Who is doing what:** in the right panel every program keeps its own row, and only the words and the number in it change. Warnings stay at the bottom until their reason is gone.
 - Programs that are not on the screen share one grey line.
 
@@ -90,10 +92,19 @@ When there is a lot of data, the number of figures is capped to keep the picture
 - **Exact:** processor, memory, graphics card, total disk and network speed, packet counts, Wi-Fi signal, the list of connections.
 - **Estimated (`≈`):** how much traffic or disk activity belongs to each program. Windows does not tell this without administrator rights. "Exact mode" asks for those rights and reads the real numbers.
 - **Country and company** come from the IP address, using a built-in database. They can be wrong.
+- **Stations on the way** are found with a traceroute. Their cities come from the names of the routers and are checked against the response time, because light cannot arrive faster than physics allows. Some routers do not answer or do not say where they are, so the map is an approximation. "Or further" means that the last known city is shown and the server may be behind it.
 - **Provider:** the first public address on the way out, looked up in the same database. If it cannot be found, the station has no name and stands in the country set in Windows.
-- **Schematic:** the place and look of the router, the layout of the laptop's parts, and the exact spot of the provider and the servers. They are drawn in the middle of their country.
+- **Schematic:** the place and look of the router, the look of the board and the layout of its parts, and the exact spot of the provider. When the city of a station or a server is unknown, it stands in or near the middle of its country; stations in the same city stand side by side. The light on the memory, power and chipset lines follows the load of the processor and the devices, because Windows does not measure those lines; the BIOS and sound lines only glimmer.
 
-The app collects nothing and has no server of its own. To find the provider it sends a few empty ping packets towards a server your computer is already connected to, every 10 minutes and more often until it has an answer. They normally go no further than the provider. It does not read the contents of packets or the name of your Wi-Fi network.
+## What the app sends
+
+The app collects nothing and has no server of its own. It does not read the contents of packets or the name of your Wi-Fi network. It sends three things:
+
+- **To find the provider:** a few empty ping packets towards a server your computer is already connected to, every 10 minutes and more often until it has an answer. They normally go no further than the provider.
+- **To find the stations:** empty ping packets (a traceroute) to the servers your programs are already connected to. It measures at most two servers at a time, and each one about every 30 minutes while a program is connected to it.
+- **To read the names of the routers and servers on the way:** ordinary reverse lookups through the DNS server set in Windows.
+
+To switch off the last two, right-click the tray icon and clear "Measure the way to the servers". The lines then go straight to the country from the database.
 
 ## Credits
 

@@ -15,7 +15,7 @@ function sunDirection(date) {
   return toVec(dec * 180 / Math.PI, -15 * (hours - 12 + eq / 60), 1);
 }
 
-// The internet, drawn as the Earth. Beacons are countries this computer is talking to right now.
+// The internet, drawn as the Earth. Beacons are the places this computer is talking to right now.
 export class Globe {
   constructor() {
     this.group = new THREE.Group();
@@ -99,7 +99,7 @@ export class Globe {
       }));
       m.visible = false;
       this.spin.add(m);
-      return { mesh: m, u, cc: null, pow: 0, target: 0, local: new THREE.Vector3() };
+      return { mesh: m, u, id: null, key: null, pow: 0, target: 0, local: new THREE.Vector3() };
     });
   }
 
@@ -119,14 +119,15 @@ export class Globe {
     this.ready = true;
   }
 
-  setCountries(list, home) {
-    const want = new Map(list.map(c => [c.cc, c]));
-    for (const b of this.beacons) if (b.cc && !want.has(b.cc)) b.target = -0.5;
+  setPlaces(list, home) {
+    const want = new Map(list.map(c => [c.id, c]));
+    for (const b of this.beacons) if (b.id && !want.has(b.id)) b.target = -0.5;
     for (const c of list) {
-      const b = this.beacons.find(x => x.cc === c.cc) ?? this.beacons.find(x => !x.cc);
+      const b = this.beacons.find(x => x.id === c.id) ?? this.beacons.find(x => !x.id);
       if (!b) continue;
-      if (b.cc !== c.cc) {
-        b.cc = c.cc; b.pow = 0;
+      const key = c.at.join();
+      if (b.id !== c.id || b.key !== key) {
+        b.id = c.id; b.key = key; b.pow = 0;
         b.local = toVec(c.at[0], c.at[1], GLOBE_R * 1.012);
         b.mesh.position.copy(b.local);
         b.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), b.local.clone().normalize());
@@ -140,27 +141,28 @@ export class Globe {
     this.targetLon = home[1] + Math.max(-60, Math.min(50, (west + east) / 2));
   }
 
-  // world position of a country (or of the globe's front when it has no beacon)
-  anchor(cc, out) {
-    const b = this.beacons.find(x => x.cc === cc);
+  // world position of a beacon (or of the globe's front when there is none)
+  anchor(id, out) {
+    const b = this.beacons.find(x => x.id === id);
     if (!b) return out.set(0, GLOBE_R * 0.55, GLOBE_R * 0.83).add(GLOBE_POS);
     return out.copy(b.local).applyMatrix4(this.spin.matrixWorld);
   }
 
-  update(t, dt) {
+  update(t, dt, zoom = 1) {
     this.u.uTime.value = t;
     if (this.ready) this.u.uReady.value = Math.min(1, this.u.uReady.value + dt / 1.6);
     if (t - this.sunAt > 30) { this.sunAt = t; this.u.uSun.value.copy(sunDirection(new Date())); }
     const d = ((this.targetLon + Math.sin(t * 0.05) * 10 - this.lon + 540) % 360) - 180;
-    this.lon += d * Math.min(1, dt * 0.35);
+    if (!this.hold) this.lon += d * Math.min(1, dt * 0.35); // stands still while somebody looks at it from close by
     this.spin.rotation.set(0.50, 0, 0); // lean the northern half, where most servers are, towards the viewer
     this.spin.rotateY(-this.lon * Math.PI / 180);
     this.spin.updateMatrixWorld();
     for (const b of this.beacons) {
-      if (!b.cc) continue;
+      if (!b.id) continue;
       b.pow += (b.target - b.pow) * Math.min(1, dt * 1.8);
       b.u.uPow.value = Math.max(0, b.pow);
-      if (b.pow < -0.3) { b.cc = null; b.mesh.visible = false; }
+      b.mesh.scale.setScalar(0.3 + 0.7 * zoom);
+      if (b.pow < -0.3) { b.id = null; b.mesh.visible = false; }
     }
   }
 }

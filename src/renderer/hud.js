@@ -19,6 +19,8 @@ const LEGEND = {
   live: s => { const v = s.apps.reduce((x, a) => x + a.live, 0); return [T.rate(v), v > 100]; },
 };
 
+const SIDES = [r => [-50, 0, r], r => [-50, -100, -r], r => [0, -50, 0, r], r => [-100, -50, 0, -r]]; // below, above, right, left
+
 const METRICS = [
   { id: 'cpu', max: 100, series: [['cpu', s => s.cpu.total]], fmt: v => T.pct(v), say: s => T.cpuSay(s.cpu.total) },
   { id: 'ram', max: 100, series: [['ram', s => s.mem.used / s.mem.total * 100]], fmt: v => T.pct(v), say: s => T.ramSay(T.bytes(s.mem.used), T.bytes(s.mem.total)) },
@@ -30,7 +32,7 @@ const METRICS = [
 
 export class Hud {
   constructor(stage, action, onSelect, onHover) {
-    Object.assign(this, { stage, action, onSelect, sel: null, icons: new Map(), labels: new Map(), places: new Map(), caps: new Map(), tags: new Map(), bare: false });
+    Object.assign(this, { stage, action, onSelect, sel: null, icons: new Map(), labels: new Map(), places: new Map(), caps: new Map(), tags: new Map(), stops: new Map(), nodes: new Map(), bare: false });
     this.hist = Object.fromEntries(METRICS.map(m => [m.id, m.series.map(() => [])]));
     $('exact').lastElementChild.addEventListener('click', () => this.action('exact'));
     this.board = new Board($('board'), $('notes'), { select: sel => this.select(sel), hover: onHover });
@@ -59,8 +61,8 @@ export class Hud {
 
     for (const [, el] of this.partLabels ?? []) el.remove();
     this.partLabels = PARTS.map(id => { const el = h('button', { class: 'part', 'data-sel': `part:${id}` }, T.parts[id][0]); $('labels').append(el); return [id, el]; });
-    for (const l of [...this.labels.values(), ...this.places.values(), ...this.caps.values(), ...this.tags.values()]) (l.el ?? l).remove();
-    this.labels.clear(); this.places.clear(); this.caps.clear(); this.tags.clear();
+    for (const l of [...this.labels.values(), ...this.places.values(), ...this.caps.values(), ...this.tags.values(), ...this.stops.values()]) (l.el ?? l).remove();
+    this.labels.clear(); this.places.clear(); this.caps.clear(); this.tags.clear(); this.stops.clear();
 
     this.btn = {};
     this.modes = Object.keys(T.modes).map((m, i) => h('button', { class: 'mode', 'data-mode': m, title: `${T.modes[m][1]} (${i + 1})`, onclick: () => this.action(`mode:${m}`) }, icon(m), T.modes[m][0]));
@@ -139,6 +141,7 @@ export class Hud {
       if (!repaint) m.series.forEach(([, f], i) => { const a = this.hist[m.id][i]; a.push(f(s)); if (a.length > HISTORY) a.shift(); });
       this.drawMetric(this.m[m.id]);
     }
+    if (this.link !== s.net.kind || repaint) { this.link = s.net.kind; this.m.net.val.parentNode.firstChild.replaceWith(icon(s.net.kind === 'cable' ? 'cable' : 'net')); }
     this.board.set(s, repaint);
     this.syncLabels(s);
     if (this.sel) this.renderDetail();
@@ -195,14 +198,26 @@ export class Hud {
     }
     for (const [id, l] of this.labels) if (!seen.has(id)) { l.el.remove(); this.labels.delete(id); }
 
-    const want = new Map(s.countries.slice(0, 6).map(c => [c.cc, c]));
+    const byId = this.nodes = new Map(s.nodes.map(n => [n.id, n])), end = x => x.path?.split('>').at(-1);
+    for (const [id, o] of this.stops) if (!byId.has(id)) { o.el.remove(); this.stops.delete(id); }
+    for (const n of s.nodes) {
+      let o = this.stops.get(n.id);
+      if (!o) { o = { b: h('b', {}), v: h('span', {}) }; o.el = h('button', { class: 'stop gone', 'data-sel': `node:${n.id}` }, o.b, o.v); box.append(o.el); this.stops.set(n.id, o); }
+      o.n = n;
+      o.b.textContent = n.org;
+      o.v.textContent = [T.roles[n.role][0], this.placeOf(n)].filter(Boolean).join(', ');
+      o.el.classList.toggle('end', n.end);
+    }
+
+    const want = new Map(s.places.slice(0, 6).map(c => [c.id, c]));
     for (const [cc, p] of this.places) if (!want.has(cc)) { p.remove(); this.places.delete(cc); }
     for (const [cc, c] of want) {
       let p = this.places.get(cc);
       if (!p) { p = h('div', { class: 'place gone' }, h('b', {}), h('span', {}), h('div', { class: 'dots' })); box.append(p); this.places.set(cc, p); }
-      p.children[0].textContent = c.name;
+      const main = byId.get(c.ends[0]);
+      p.children[0].textContent = main?.further ? T.further(main.city ?? c.name) : c.name;
       p.children[1].textContent = c.orgs.join(', ');
-      const who = s.apps.filter(a => a.hosts.some(x => x.cc === cc)).map(a => hexOf(a.id)); // whose lines end here
+      const who = s.apps.filter(a => a.hosts.some(x => c.ends.includes(end(x)))).map(a => hexOf(a.id)); // whose lines end here
       if (p.who !== who.join()) { p.who = who.join(); p.children[2].replaceChildren(...who.map(hex => { const d = h('i', {}); d.style.background = hex; return d; })); }
     }
 
@@ -230,10 +245,12 @@ export class Hud {
     this.hasLan = !!lan;
     const part = (id, text) => { const el = this.partLabels.find(p => p[0] === id)[1]; if (el.textContent !== text) el.textContent = text; };
     part('provider', T.ispTag(s.provider.name));
-    part('router', wifi ? `${T.parts.router[0]}: Wi-Fi ${wifi.signal ?? '–'}%` : T.parts.router[0]);
+    part('router', wifi && s.net.kind !== 'cable' ? `${T.parts.router[0]}: Wi-Fi ${wifi.signal ?? '–'}%` : lan?.on ? `${T.parts.router[0]}: ${T.link.cable}` : T.parts.router[0]);
     part('net', `${T.parts.net[0]}: ${T.packets(Math.round(s.net.pktIn + s.net.pktOut))}`);
     if (lan) this.partLabels.find(p => p[0] === 'cable')[1].textContent = lan.on ? T.cableOn(T.rate(lan.down), T.rate(lan.up)) : T.cableOff;
   }
+
+  placeOf(n) { const p = n.city ?? n.country; return p && (n.further ? T.further(p) : p); }
 
   // Positions, every frame. Earlier labels keep their place; later ones that would cover them wait.
   frame() {
@@ -242,24 +259,38 @@ export class Hud {
     for (const [id, on] of [['bar', !document.body.classList.contains('idle')], ['hello', $('hello').classList.contains('on')]]) { // nothing shows through these two
       if (on) { const r = $(id).getBoundingClientRect(); taken.push([r.left, r.top, r.right, r.bottom]); }
     }
-    const put = (el, p, ax, ay, dy) => {
+    const put = (el, p, ax, ay, dy, dx = 0) => {
       let ok = !!p;
       if (ok) {
-        const w = el.offsetWidth, hgt = el.offsetHeight, x = p[0] + ax * w / 100, y = p[1] + dy + ay * hgt / 100;
+        const w = el.offsetWidth, hgt = el.offsetHeight, x = p[0] + dx + ax * w / 100, y = p[1] + dy + ay * hgt / 100;
         ok = x > lo && x + w < hi && taken.every(([a, b, c, d]) => x + w < a || x > c || y + hgt < b || y > d);
         if (ok) taken.push([x, y, x + w, y + hgt]);
       }
       el.classList.toggle('gone', !ok);
-      if (ok) el.style.transform = `translate(${p[0].toFixed(1)}px, ${(p[1] + dy).toFixed(1)}px) translate(${ax}%, ${ay}%)`;
+      if (ok) el.style.transform = `translate(${(p[0] + dx).toFixed(1)}px, ${(p[1] + dy).toFixed(1)}px) translate(${ax}%, ${ay}%)`;
     };
     for (const [id, l] of this.labels) {
       const o = st.orbs.map.get(id);
       const p = o && !o.leaving && o.scale > 0.4 ? st.screen(o.group.position) : null;
       put(l.el, p, -50, 0, p ? st.pixels(o.radius, o.group.position) * 1.12 + 3 : 0);
     }
-    for (const [id, el] of this.partLabels) put(el, id === 'cable' && !this.hasLan ? null : st.screen(st.labelPoint(id), id === 'provider'), -50, id === 'provider' ? 0 : -50, id === 'provider' ? 12 : 0);
+    for (const [id, el] of this.partLabels) { const isp = id === 'provider', p = id === 'cable' && !this.hasLan ? null : st.screen(st.labelPoint(id), isp); put(el, p, -50, isp ? -100 : -50, isp && p ? -st.pixels(0.95 * st.threads.step / 0.165, st.threads.world.at) - 4 : 0); }
+    const wire = this.partLabels.find(p => p[0] === 'cable')[1];
+    for (let i = 1; i < 10 && this.hasLan && wire.classList.contains('gone'); i++) put(wire, st.screen(st.labelPoint('cable', i % 5)), i < 5 ? -50 : -100, -50, 0); // something covers it here: try farther along, then to the left
     for (const o of this.tags.values()) { const p = st.threads.tagPoint(o.t, this.tv ??= st.tmp.clone()); put(o.el, p && !(this.sel?.type === 'app' && this.sel.id !== o.t.id) ? st.screen(p) : null, -50, -50, 0); }
-    for (const [cc, el] of this.places) put(el, st.screen(st.globe.anchor(cc, this.pv ??= st.tmp.clone()), true), 0, -50, 0);
+    const ways = st.threads.ways, close = ways.zoom < 0.45, chosen = this.wayOf(), mine = chosen && new Set(chosen.split('>'));
+    const stops = [...this.stops.values()].sort((a, b) => (this.sel?.id === b.n.id) - (this.sel?.id === a.n.id) || b.n.end - a.n.end), v = this.nv ??= st.tmp.clone();
+    for (const o of stops) {
+      const p = close ? ways.world(o.n.id, v) : null;
+      o.p = p && st.screen(p, true); o.r = o.p ? st.pixels(ways.size(ways.zoom), p) * 1.1 + 3 : 0;
+      if (o.p) { const b = o.r * 0.62; taken.push([o.p[0] - b, o.p[1] - b, o.p[0] + b, o.p[1] + b]); } // names do not cover the stations
+    }
+    for (const o of stops) {
+      const at = !mine || mine.has(o.n.id) ? o.p : null, r = o.r;
+      put(o.el, at, ...(at ? SIDES[o.side ?? 0](r) : [0, 0, 0]));
+      if (at && o.el.classList.contains('gone')) for (let i = 0; i < SIDES.length && o.el.classList.contains('gone'); i++) { o.side = i; put(o.el, at, ...SIDES[i](r)); } // no room here: try another side
+    }
+    for (const [cc, el] of this.places) put(el, close ? null : st.screen(st.globe.anchor(cc, this.pv ??= st.tmp.clone()), true), 0, -50, 0);
     for (const o of st.orbs.map.values()) { // a caption never covers a figure
       const p = o.leaving ? null : st.screen(o.group.position), r = p ? st.pixels(o.radius, o.group.position) * 0.8 : 0;
       if (p) taken.push([p[0] - r, p[1] - r, p[0] + r, p[1] + r]);
@@ -271,6 +302,7 @@ export class Hud {
   select(sel) {
     if (sel?.type === 'star') sel = null;
     this.sel = sel;
+    this.way = null;
     this.orders = null;
     this.onSelect(sel);
     $('detail').hidden = !sel;
@@ -284,14 +316,37 @@ export class Hud {
     const m = this.orders ??= new Map(), now = Date.now();
     let o = m.get(key);
     if (!o || now - o.at > 12000) m.set(key, o = { at: now, ids: list.map(id) });
-    for (const x of list) if (!o.ids.includes(id(x))) o.ids.push(id(x));
+    list.forEach((x, i) => { // a newcomer goes in front of the first one that is smaller
+      if (o.ids.includes(id(x))) return;
+      const next = list.slice(i + 1).find(y => o.ids.includes(id(y)));
+      o.ids.splice(next ? o.ids.indexOf(id(next)) : o.ids.length, 0, id(x));
+    });
     return list.concat().sort((a, b) => o.ids.indexOf(id(a)) - o.ids.indexOf(id(b)));
+  }
+
+  // the way that is shown in the panel: the one that was clicked, or the busiest of the program
+  wayOf() {
+    if (this.sel?.type !== 'app') return null;
+    const hosts = this.s?.apps.find(a => a.id === this.sel.id)?.hosts.filter(x => x.path) ?? [];
+    return (hosts.find(x => x.path === this.way) ?? hosts[0])?.path ?? null;
+  }
+  // every station from this computer to the server, one under the other
+  timeline(path) {
+    const s = this.s, way = s.paths.find(p => p.id === path);
+    if (!way) return [];
+    const stop = (sel, ic, title, sub, ms, sea) => h('li', { class: sea ? 'over-sea' : '' }, sea ? h('em', {}, icon('sea'), T.sea) : '', h('button', { onclick: () => this.select(sel) }, icon(ic), h('span', {}, h('b', {}, title), sub ? h('small', {}, sub) : ''), ms === null || ms === undefined ? '' : h('i', {}, T.ms(ms))));
+    const nodes = way.nodes.map(id => this.nodes.get(id)), guess = nodes.at(-1)?.guess;
+    return [h('h4', {}, T.way, h('button', { class: 'to-map', onclick: () => this.stage.focus({ type: 'way', id: path }) }, icon('focus'), T.onMap)),
+      h('ol', { class: 'way' }, stop({ type: 'part', id: 'net' }, 'pc', T.me, s.net.name), stop({ type: 'part', id: 'router' }, 'router', T.parts.router[0], '', s.provider.routerMs), stop({ type: 'part', id: 'provider' }, 'provider', T.parts.provider[0], [s.provider.name, s.provider.country].filter(Boolean).join(', '), s.provider.ms),
+        nodes.map((n, i) => n && stop({ type: 'node', id: n.id }, n.role, T.roles[n.role][0], [n.org, this.placeOf(n)].filter(Boolean).join(', '), n.ms, way.sea[i]))),
+      guess ? h('p', { class: 'note' }, this.st?.trace === false ? T.unmeasured : T.measuring) : ''];
   }
 
   renderDetail() {
     const s = this.s, d = $('detail'), sel = this.sel, k = T.kv;
     const close = h('button', { 'aria-label': T.close, onclick: () => this.select(null) }, icon('close'));
     const kv = (i, name, v) => [icon(i), h('span', {}, name), h('b', {}, v)];
+    const pair = (i, name, ...two) => [icon(i), h('span', {}, name), h('b', { class: 'pair' }, approx.trim(), two.map(([ic, v]) => h('span', {}, icon(ic), T.rate(v))))];
     const scroll = d.scrollTop, focused = d.contains(document.activeElement), approx = s.exact ? '' : '≈ ';
     if (sel.type === 'app') {
       const a = s.apps.find(x => x.id === sel.id);
@@ -301,15 +356,27 @@ export class Hud {
         h('header', {}, this.icons.has(a.path) ? h('img', { src: this.icons.get(a.path), alt: '' }) : mark(), h('div', {}, h('h3', {}, a.title), h('small', {}, mark(), T.kinds[a.kindId])), close),
         h('p', { class: 'what' }, a.what),
         h('div', { class: 'kv' }, kv('cpu', k.cpu, T.pct(a.cpu)), kv('ram', k.ram, T.bytes(a.ram)), kv('gpu', k.gpu, T.pct(a.gpu)),
-          kv('down', k.down, approx + T.rate(a.down)), kv('up', k.up, approx + T.rate(a.up)), kv('read', k.read, approx + T.rate(a.read)), kv('write', k.write, approx + T.rate(a.write))),
-        ...(a.hosts.length ? [h('h4', {}, T.talks), h('ul', { class: 'list' }, this.calm('hosts', a.hosts.slice(0, 8), x => `${x.org}|${x.cc}`).map(x => h('li', {}, h('span', {}, x.org, h('small', {}, [x.country, x.host].filter(Boolean).join(', '))), h('b', {}, x.down + x.up > 20 ? approx + T.rate(x.down + x.up) : T.silent))))] : []),
+          pair('net', T.metrics.net, ['down', a.down], ['up', a.up]), pair('disk', T.metrics.disk, ['read', a.read], ['write', a.write])),
+        ...(a.hosts.length ? [h('h4', {}, T.talks), h('ul', { class: 'list' }, this.calm('hosts', a.hosts.slice(0, 6), x => x.path ?? x.org).map(x => { const on = !!x.path && x.path === this.wayOf(), n = this.nodes.get(x.path?.split('>').at(-1));
+          return h('li', { class: on ? 'on' : '' }, h(x.path ? 'button' : 'div', x.path ? { 'aria-pressed': on, onclick: () => { this.way = x.path; this.renderDetail(); this.stage.focus({ type: 'way', id: x.path }); } } : {}, h('span', {}, x.org, h('small', {}, [n ? this.placeOf(n) : x.country, x.host].filter(Boolean).join(', '))), h('b', {}, x.down + x.up > 20 ? approx + T.rate(x.down + x.up) : T.silent))); }))] : []),
+        ...(this.wayOf() ? this.timeline(this.wayOf()) : []),
         ...(this.board.past.has(a.id) ? [h('h4', {}, T.news), h('ul', { class: 'list news' }, this.board.past.get(a.id).map(e => { const d = new Date(e.at); return h('li', {}, icon(e.type === 'ram' ? 'hex' : e.type), h('span', {}, e.text[LANG]), h('time', {}, `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)); }))] : []),
         ...(a.services ? [h('h4', {}, T.services), h('p', { class: 'note' }, a.services.join(', '))] : []),
         h('p', { class: 'note' }, `${T.processes(a.count)}${a.path ? `. ${a.path}` : ''}`));
+    } else if (sel.type === 'node') {
+      const n = this.nodes.get(sel.id);
+      if (!n) { this.select(null); return; }
+      const [name, what] = T.roles[n.role], place = [n.city, n.country].filter(Boolean).join(', '), who = s.apps.filter(a => a.hosts.some(x => x.path?.split('>').includes(n.id)));
+      const sum = a => a.hosts.reduce((v, x) => v + (x.path?.split('>').includes(n.id) ? x.down + x.up : 0), 0);
+      d.replaceChildren(h('header', {}, icon(n.role), h('div', {}, h('h3', {}, name), h('small', {}, n.org)), close), h('p', { class: 'what' }, what),
+        h('div', { class: 'kv' }, kv('provider', k.who, n.org), kv('home', k.place, place ? (n.further ? T.further(n.city ?? n.country) : n.sure ? place : T.about(place)) : T.nowhere), ...(n.ms === null ? [] : [kv('net', k.ping, T.ms(n.ms))])),
+        n.near && n.registered ? h('p', { class: 'note' }, T.near(n.registered)) : '',
+        ...(who.length ? [h('h4', {}, T.passing), h('ul', { class: 'list' }, this.calm('who', who, a => a.id).map(a => { const i = icon(`k_${a.kindId}`), v = sum(a); i.style.color = hexOf(a.id); return h('li', {}, h('button', { onclick: () => this.select({ type: 'app', id: a.id }) }, h('span', { class: 'who' }, i, a.title), h('b', {}, v > 20 ? approx + T.rate(v) : T.silent))); }))] : []),
+        h('p', { class: 'note' }, T.found));
     } else if (sel.type === 'part') {
       const wifi = s.net.cards.find(c => c.kind === 'wifi'), lan = s.net.cards.find(c => c.kind === 'cable');
-      const card = c => (c ? [kv('net', k.state, c.on ? T.on : T.off), ...(c.on ? [kv('down', k.down, T.rate(c.down)), kv('up', k.up, T.rate(c.up)), kv('down', k.pin, T.perSec(Math.round(c.pktIn))), kv('up', k.pout, T.perSec(Math.round(c.pktOut))),
-        ...(c.signal ? [kv('net', k.signal, `${c.signal}%`)] : []), kv('net', k.max, T.mbps(Math.round(c.speed / 1e6)))] : [])] : []);
+      const card = c => (c ? [kv(c.kind === 'cable' ? 'cable' : 'net', k.state, c.on ? T.on : T.off), ...(c.on ? [kv('down', k.down, T.rate(c.down)), kv('up', k.up, T.rate(c.up)), kv('down', k.pin, T.perSec(Math.round(c.pktIn))), kv('up', k.pout, T.perSec(Math.round(c.pktOut))),
+        ...(c.signal ? [kv('net', k.signal, `${c.signal}%`)] : []), kv(c.kind === 'cable' ? 'cable' : 'net', k.max, T.mbps(Math.round(c.speed / 1e6)))] : [])] : []);
       const facts = {
         cpu: () => [kv('cpu', k.load, T.pct(s.cpu.total)), kv('cpu', k.speed, T.ghz((s.cpu.mhz / 1000).toFixed(1)))],
         ram: () => [kv('ram', k.used, T.bytes(s.mem.used)), kv('ram', k.free, T.bytes(s.mem.total - s.mem.used))],
@@ -330,6 +397,8 @@ export class Hud {
     } else {
       d.replaceChildren(h('header', {}, icon('net'), h('div', {}, h('h3', {}, T.internet), h('small', {}, T.conns(s.conns.length))), close),
         h('p', { class: 'what' }, T.globe),
+        h('h4', {}, T.stations), h('ul', { class: 'roles' }, [...new Set(s.nodes.map(n => n.role))].map(r => h('li', {}, icon(r), h('span', {}, h('b', {}, T.roles[r][0]), T.roles[r][1])))),
+        h('h4', {}, T.talks),
         h('ul', { class: 'list' }, this.calm('conns', s.conns.slice(0, 40), c => `${c.app}|${c.ip}|${c.port}`).map(c => h('li', {},
           h('span', {}, `${c.app} → ${c.org}`, h('small', {}, [c.country, c.host, `${c.proto} ${c.ip}:${c.port}`].filter(Boolean).join(', ')), c.pktIn !== null && c.pktIn + c.pktOut > 0 ? h('small', {}, T.pkts(c.pktIn, c.pktOut)) : ''),
           h('b', {}, c.down + c.up > 20 ? approx + T.rate(c.down + c.up) : '')))));

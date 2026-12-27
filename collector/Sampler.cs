@@ -398,17 +398,32 @@ namespace PcPulse
         private double _netT, _bestAt = -999;
         private int _best = -1;
 
+        private readonly Dictionary<int, long> _received = new Dictionary<int, long>();
+
+        // The card that leads to the internet. A routing table lookup, nothing is sent.
+        private int FindBest(IntPtr table, int count)
+        {
+            const uint address = 0x08080808;
+            Dictionary<int, WayOut.Card> cards = new Dictionary<int, WayOut.Card>();
+            for (int i = 0; i < count; i++)
+            {
+                IntPtr r = IntPtr.Add(table, 8 + i * 1352);
+                int index = Marshal.ReadInt32(r, 8);
+                long now = Marshal.ReadInt64(r, 1208), old;
+                if (!_received.TryGetValue(index, out old)) old = now;
+                _received[index] = now;
+                cards[index] = new WayOut.Card { Physical = (Marshal.ReadByte(r, 1152) & 1) != 0, On = Marshal.ReadInt32(r, 1156) == 1, Received = Math.Max(0, now - old) };
+            }
+            int best;
+            if (Native.GetBestInterface(address, out best) != 0) return -1;
+            return WayOut.Choose(best, WayOut.Read(address), cards);
+        }
+
         // Reads Windows' own per-card counters: bytes, packets, link state and speed.
         private string SampleNet(long n)
         {
             double t = _clock.Elapsed.TotalSeconds, dt = Math.Max(0.05, t - _netT);
             _netT = t;
-            if (t - _bestAt > 5)
-            {
-                // The card that leads to the internet. A routing table lookup, nothing is sent.
-                if (Native.GetBestInterface(0x08080808, out _best) != 0) _best = -1;
-                _bestAt = t;
-            }
             string main = "\"down\":0,\"up\":0,\"name\":null,\"kind\":null";
             StringBuilder cards = new StringBuilder();
             IntPtr table;
@@ -416,6 +431,7 @@ namespace PcPulse
             try
             {
                 int count = Marshal.ReadInt32(table);
+                if (t - _bestAt > 5) { _best = FindBest(table, count); _bestAt = t; }
                 for (int i = 0; i < count; i++)
                 {
                     IntPtr r = IntPtr.Add(table, 8 + i * 1352); // MIB_IF_ROW2

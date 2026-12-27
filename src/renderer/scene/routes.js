@@ -113,7 +113,7 @@ const WAYS = {
       const pts = [...mid, V(pad.x, Math.max(y + 0.1, p.y - place.r * 0.8), pad.z)];
       return { u, pts: out ? round(pts).reverse() : round(pts) };
     }
-    const side = Math.abs(p.x) > 1.99 && p.z < 0, edge = side ? V(Math.sign(p.x) * 3.42, 0, p.z) : V(p.x, 0, 2.36);
+    const side = Math.abs(p.x) > 1.5 && p.z < 0, edge = side ? V(Math.sign(p.x) * 3.42, 0, p.z) : V(p.x, 0, 2.36);
     const u0 = ring.nearest(edge.x * 1.01, side ? p.z : 9), t = ring.tangent(u0), u = u0 + s * 0.42 / ring.len, a = ring.at(u);
     const lane = t.clone().multiplyScalar(s * 0.14), e = edge.clone().add(lane), foot = e.clone().setY(y);
     const top = place.port ? [e.clone().setY(0.42), e.clone().setY(p.y - 0.12).setZ(p.z + 0.62), p.clone()] : [e.clone().setY(0.37), p.clone().add(lane).setY(0.37), p.clone().add(lane.multiplyScalar(0.4)).setY(p.y + 0.1)]; // to a socket: over the chips
@@ -179,7 +179,7 @@ export class Routes {
   // k < 1 while the roads are changing from one animation to another
   write(r, k) {
     const o = r.row * (N + 1) * 4, d = this.data, a = r.from, b = r.to;
-    for (let i = 0; i < N; i++) d[o + i * 4 + 3] = r.globe ? 1 : 0; // drawn in the turning frame of the Earth
+    for (let i = 0; i < N; i++) d[o + i * 4 + 3] = r.globe ? 1 + (r.w ? r.w[i] : 1) : 0; // more than nothing: drawn in the turning frame of the Earth; the rest is its brightness there
     for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) { const v = b[i * 3 + c]; d[o + i * 4 + c] = a && k < 1 ? a[i * 3 + c] + (v - a[i * 3 + c]) * k : v; }
     this.meta(r);
   }
