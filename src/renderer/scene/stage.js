@@ -9,7 +9,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLOW, RGB } from '../palette.js';
 import { Backdrop } from './backdrop.js';
 import { Fireworks, FlowField, LANE, Pipes } from './flow.js';
-import { Globe, GLOBE_POS, GLOBE_R } from './globe.js';
+import { Globe, GLOBE_POS, GLOBE_R, isSatelliteOrg } from './globe.js';
+import { GpuStress } from '../stressGpu.js';
 import { BEHIND, Disc, Mirror } from './ground.js';
 import { BITS, Laptop, LINES, NIC, PARTS } from './laptop.js';
 import { D, Pcb, SPOTS, W, Y } from './pcb.js';
@@ -76,6 +77,8 @@ export class Stage {
     this.back = new Backdrop();
     this.laptop = new Laptop(env);
     this.globe = new Globe();
+    this.gpuStress = new GpuStress();
+    this.satTest = false;
     this.net = new Network(env);
     this.orbs = new Orbs(this.scene);
     this.stars = new Stars();
@@ -169,8 +172,10 @@ export class Stage {
   // ------------------------------------------------------------------ data
   set(s, screenText) {
     this.laptop.set(s);
-    this.laptop.drawScreen(s.cpu.total, screenText);
+    this.laptop.drawScreen(s.cpu.total, screenText, s);
     this.globe.setPlaces(s.places, s.provider.at);
+    const satLive = this.satTest || isSatelliteOrg(s.provider?.name) || s.apps.some(a => a.hosts?.some(h => isSatelliteOrg(h.org)));
+    this.globe.setSatelliteTraffic(satLive);
     this.net.set(s.net);
     this.back.u.uWarm.value += (Math.max(0, s.cpu.total / 100 - 0.5) * 2 - this.back.u.uWarm.value) * 0.3;
     this.stars.sync(s.stars);
@@ -320,8 +325,15 @@ export class Stage {
     this.routes.meta(r);
   }
 
+  syncControlsClean() {
+    const c = this.controls, was = c.enableDamping;
+    c.enableDamping = false;
+    c.update();
+    c.enableDamping = was;
+  }
+
   // ------------------------------------------------------------------ camera
-  fly(pos, at, dur = 1.3) { this.flight = { t: 0, dur, p0: this.camera.position.clone(), a0: this.controls.target.clone(), p1: pos.clone(), a1: at.clone() }; }
+  fly(pos, at, dur = 1.25) { this.flight = { t: 0, dur, p0: this.camera.position.clone(), a0: this.controls.target.clone(), p1: pos.clone(), a1: at.clone() }; }
   home() { this.globe.hold = false; this.free = false; this.sway = 0; this.fly(HOME.pos.clone().multiplyScalar(Math.max(1, 1.72 / this.camera.aspect)), HOME.at); }
 
   // Fly up to a thing; after that, dragging circles around it.
@@ -329,6 +341,25 @@ export class Stage {
     if (!sel) return;
     let at, dir, dist;
     if (sel.type === 'node' || sel.type === 'way' || sel.type === 'globe') { this.approach(sel); return; }
+    if (sel.type === 'space') {
+      this.globe.hold = false;
+      this.free = true;
+      at = sel.id === 'sun' ? V(16, 8, -14) : GLOBE_POS.clone().add(V(1.2, 1.1, 1.5));
+      dist = sel.id === 'sun' ? 22 : GLOBE_R * 3.7;
+      dir = V(0.28, 0.25, 1);
+      this.fly(at.clone().addScaledVector(dir.normalize(), dist), GLOBE_POS);
+      return;
+    }
+    if (sel.type === 'bit') {
+      const clean = sel.id.replace(/^line-/, '');
+      const sp = SPOTS[clean] ?? (sel.of && SPOTS[sel.of]);
+      at = sp ? V(sp[0], Y + 0.12, sp[1]) : (PARTS[sel.of] ? PARTS[sel.of].clone() : V(0, 0.35, 0));
+      dist = 4.2;
+      dir = V(at.x * 0.15, 0.88, 0.95);
+      this.free = true;
+      this.fly(at.clone().addScaledVector(dir.normalize(), dist), at);
+      return;
+    }
     if (sel.type === 'app') {
       const o = this.orbs.map.get(sel.id);
       if (!o) return;
@@ -337,7 +368,8 @@ export class Stage {
     } else if (sel.id === 'router') { at = ROUTER.clone().setY(1.3); dist = 6.5; dir = V(0.35, 0.40, 1); }
     else if (sel.id === 'provider') { at = this.threads.world.at.clone(); dist = 8; dir = this.threads.world.n.clone().multiplyScalar(0.8).add(V(0.15, 0.25, 0.9)); }
     else if (sel.id === 'cable') { at = V(4.9, 0.3, -1.1); dist = 10.5; dir = V(1, 0.55, 0.3); } // from outside, so no figure stands in front
-    else { at = PARTS[sel.id].clone(); dist = sel.id === 'net' ? 6 : 5; dir = V(at.x * 0.12, 0.85, 1); }
+    else if (PARTS[sel.id]) { at = PARTS[sel.id].clone(); dist = sel.id === 'net' ? 6 : 5; dir = V(at.x * 0.12, 0.85, 1); }
+    else return;
     this.free = true;
     this.fly(at.clone().addScaledVector(dir.normalize(), dist), at);
   }
@@ -361,23 +393,29 @@ export class Stage {
 
   steer(dt) {
     const c = this.controls, cam = this.camera;
-    if (this.flight) {
-      const f = this.flight;
-      f.t = Math.min(1, f.t + dt / f.dur);
-      const e = f.t < 0.5 ? 4 * f.t ** 3 : 1 - (-2 * f.t + 2) ** 3 / 2;
-      cam.position.lerpVectors(f.p0, f.p1, e);
-      c.target.lerpVectors(f.a0, f.a1, e);
-      if (f.t === 1) this.flight = null;
-    } else if (!this.free && !c.autoRotate) { // at the home view the camera breathes a little
-      const was = this.sway ?? 0, angle = t => 0.13 * Math.sin(t * 0.11);
-      this.sway = was + dt;
-      cam.position.sub(c.target).applyAxisAngle(UP, angle(this.sway) - angle(was)).add(c.target);
-    }
     if (this.keys.size) {
       const k = n => (this.keys.has(n) ? 1 : 0), speed = dt * Math.max(2.5, cam.position.distanceTo(c.target) * 0.7);
       const f = this.side.copy(c.target).sub(cam.position).setY(0).normalize(), r = this.tmp.copy(f).cross(UP);
       const move = V(0, 0, 0).addScaledVector(f, k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown')).addScaledVector(r, k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft')).addScaledVector(UP, k('KeyE') - k('KeyQ'));
-      if (move.lengthSq()) { move.multiplyScalar(speed); cam.position.add(move); c.target.add(move); this.flight = null; this.free = true; }
+      if (move.lengthSq()) { move.multiplyScalar(speed); cam.position.add(move); c.target.add(move); this.flight = null; this.free = true; this.syncControlsClean(); }
+    }
+    if (this.flight) {
+      const f = this.flight;
+      f.t = Math.min(1, f.t + dt / f.dur);
+      const u = f.t, e = u * u * u * (u * (u * 6 - 15) + 10);
+      cam.position.lerpVectors(f.p0, f.p1, e);
+      c.target.lerpVectors(f.a0, f.a1, e);
+      c.target.clampLength(0, 45);
+      if (cam.position.y < 0.25) cam.position.y = 0.25;
+      cam.lookAt(c.target);
+      if (f.t === 1) { this.flight = null; this.syncControlsClean(); }
+      cam.updateMatrixWorld();
+      return;
+    }
+    if (!this.free && !c.autoRotate) { // at the home view the camera breathes a little
+      const was = this.sway ?? 0, angle = t => 0.13 * Math.sin(t * 0.11);
+      this.sway = was + dt;
+      cam.position.sub(c.target).applyAxisAngle(UP, angle(this.sway) - angle(was)).add(c.target);
     }
     c.target.clampLength(0, 45);
     c.update(dt);
@@ -401,7 +439,8 @@ export class Stage {
     const b = this.back.u;
     b.uTime.value = t; b.uBeat.value = this.phase % 1; b.uLoad.value = load;
     this.laptop.update(t, dt, this.phase);
-    this.globe.update(t, dt, this.threads.ways.zoom);
+    this.globe.update(t, dt, this.threads.ways.zoom, this.camera);
+    this.gpuStress.run(this.renderer, dt);
     this.routes.globe.copy(this.globe.spin.matrixWorld);
     this.net.update(t, dt);
     this.stars.update(t, dt, this.px);
@@ -446,7 +485,7 @@ export class Stage {
   pick(x, y) {
     this.ray.setFromCamera(new THREE.Vector2(x / this.w * 2 - 1, 1 - y / this.h * 2), this.camera);
     const balls = [...this.orbs.map.values()].filter(o => !o.leaving).map(o => o.ball);
-    const hit = this.ray.intersectObjects([...balls, ...this.hit, this.laptop.panel, this.net.routerHit, this.globe.body], false)[0];
+    const hit = this.ray.intersectObjects([...balls, ...(this.globe.pickables ?? []), ...this.hit, this.laptop.panel, this.net.routerHit, this.globe.body], false)[0];
     const what = hit?.object.userData.pick, { origin: o, direction: d } = this.ray.ray, far = (Y - o.y) / d.y; // where the look meets the board
     if (far > 0 && far < (hit?.distance ?? Infinity)) {
       const bx = o.x + d.x * far, bz = o.z + d.z * far, line = Math.abs(bx) < W / 2 && Math.abs(bz) < D / 2 && Pcb.near(bx, bz);

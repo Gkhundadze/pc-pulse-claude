@@ -83,6 +83,8 @@ namespace PcPulse
         }
         [DllImport("kernel32.dll")]
         public static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS s);
+        [DllImport("powrprof.dll")]
+        public static extern int PowerDeterminePlatformRole();
         [DllImport("kernel32.dll")]
         public static extern ulong GetTickCount64();
 

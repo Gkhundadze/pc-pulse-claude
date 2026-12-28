@@ -39,7 +39,7 @@ namespace PcPulse
                 return ExactMode.Run(args[1], delegate(Stream s) { _out = s; });
 
             _out = Console.OpenStandardOutput();
-            int interval = 1000;
+            int interval = 500;
             if (args.Length == 2 && args[0] == "--interval") interval = Math.Max(250, int.Parse(args[1]));
 
             IconService icons = new IconService();

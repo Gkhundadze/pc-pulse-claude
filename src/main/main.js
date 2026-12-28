@@ -7,6 +7,7 @@ const { Collector } = require('./collector');
 const { Geo } = require('./geo');
 const { Model } = require('./model');
 const { Narrator } = require('./narrator');
+const { StressRunner } = require('./stress');
 
 const root = path.resolve(__dirname, '..', '..');
 const nativeDir = app.isPackaged ? process.resourcesPath : path.join(root, 'build');
@@ -25,7 +26,7 @@ const HELP_VERSION = 5; // bump when the help says something new
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start);
 
-let win, tray, settings, collector, model, narrator, geo, closing = false;
+let win, tray, settings, collector, model, narrator, geo, stress, closing = false;
 const icons = new Map(); // exe path -> data URL, or null while loading
 
 function loadSettings() {
@@ -39,7 +40,7 @@ function save(patch) {
 
 function targetDisplay() {
   const all = screen.getAllDisplays(), primary = screen.getPrimaryDisplay();
-  return all.find(d => d.id === settings.displayId) ?? all.find(d => d.id !== primary.id) ?? primary;
+  return all.find(d => d.id === settings.displayId) ?? primary;
 }
 
 function place() {
@@ -120,6 +121,7 @@ function onMessage(m) {
   model.ingest(m);
   if (m.type !== 'tick') return;
   const s = model.snapshot(m);
+  s.stress = stress ? stress.status() : { active: false, kind: null };
   s.story = narrator.story(s, (cc, lang) => geo.countryName(cc, lang));
   s.health = narrator.health(s);
   s.notes = narrator.notes(s);
@@ -138,6 +140,7 @@ function start() {
   model.lang = settings.lang;
   model.region = app.getLocaleCountryCode() || null;
   narrator = new Narrator();
+  stress = new StressRunner(st => tell('stress', st));
   collector = new Collector(path.join(nativeDir, 'pulse-collector.exe'));
   collector.on('message', onMessage);
   collector.on('exact-state', pushState);
@@ -150,7 +153,15 @@ function start() {
     ...d.bounds, frame: false, show: false, backgroundColor: '#060912', title: 'PC Pulse', icon,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: true },
   });
-  win.once('ready-to-show', () => { win.showInactive(); place(); });
+  win.once('ready-to-show', () => {
+    if (process.env.PULSE_SHOTS) {
+      win.setBounds({ x: d.workArea.x + 40, y: d.workArea.y + 40, width: 1440, height: 900 });
+      win.showInactive();
+    } else {
+      win.showInactive();
+      place();
+    }
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.on('console-message', e => { if (e.level === 'error' || e.level === 'warning') console.error('renderer:', e.message); });
@@ -160,6 +171,7 @@ function start() {
     earth: Object.fromEntries(['day', 'night', 'bump_roughness_clouds'].map(n => [n, fs.readFileSync(path.join(root, 'assets', 'earth', `earth_${n}_4096.jpg`))])),
   }));
   ipcMain.handle('action', (_e, name) => { if (Object.hasOwn(actions, name)) actions[name](); });
+  ipcMain.handle('stress', (_e, kind) => (kind ? stress.start(kind) : (stress.stop(), stress.status())));
 
   win.loadFile(path.join(root, 'dist', 'index.html'));
   tray = new Tray(icon.resize({ width: 16, height: 16 }));
@@ -176,4 +188,4 @@ function start() {
 }
 
 app.on('window-all-closed', () => app.quit());
-app.on('before-quit', () => { closing = true; collector?.stop(); });
+app.on('before-quit', () => { closing = true; stress?.stop(false); collector?.stop(); });

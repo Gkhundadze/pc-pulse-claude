@@ -117,7 +117,7 @@ class Model {
     const conns = this.network(t, exact, pidGroup);
     const apps = this.choose([...g.values()]);
     return {
-      exact: !!exact, host: this.host, cpu: t.cpu, mem: t.mem, disk: t.disk, net: t.net, gpu: pickGpu(t.gpu), battery: t.battery ?? null, uptime: t.uptime, input: t.idle < 1500,
+      exact: !!exact, host: this.host, cpu: t.cpu, mem: t.mem, disk: t.disk, net: t.net, gpu: pickGpu(t.gpu), temps: t.temps ?? null, battery: t.battery ?? null, uptime: t.uptime, input: t.idle < 1500,
       apps, stars, conns, processCount: t.procs.length, groupCount: g.size, groups: g,
       ...this.ways(apps), provider: home, top: top(g),
     };

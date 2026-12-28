@@ -43,7 +43,8 @@ export class Board {
     if (!a) { o.id = null; return; }
     const hex = hexOf(a.id);
     if (o.id !== a.id || o.hex !== hex) {
-      if (o.id !== a.id) { o.kind = null; if (o.news?.app !== a.id) o.news = null; this.fade(o.btn, 700); }
+      const changedApp = o.id !== null && o.id !== a.id;
+      if (o.id !== a.id) { o.kind = null; if (o.news?.app !== a.id) o.news = null; if (changedApp && !repaint) this.fade(o.btn, 360); }
       o.id = a.id; o.hex = hex;
       o.el.style.setProperty('--own', hex);
       o.mark.replaceChildren(icon(`k_${a.kindId}`));
@@ -66,7 +67,7 @@ export class Board {
     const text = news ? news.text[LANG] : quiet ? T.idleSay : o.host ? `${T.from[k]}: ${[o.host.org, o.host.country].filter(Boolean).join(', ')}` : T.doing[k];
     const glyph = news ? (news.type === 'ram' ? 'hex' : news.type) : quiet ? 'pause' : k === 'ram' ? 'hex' : k;
     if (o.glyph !== glyph) { o.glyph = glyph; o.sayIcon.replaceChildren(icon(glyph)); }
-    if (o.say.textContent !== text) { o.say.textContent = text; o.btn.title = text; if (!repaint) this.fade(o.say.parentElement, 420); }
+    if (o.say.textContent !== text) { o.say.textContent = text; o.btn.title = text; }
     o.el.classList.toggle('news', !!news);
     if (o.fresh) { o.fresh = false; o.el.classList.remove('ping'); void o.el.offsetWidth; o.el.classList.add('ping'); }
   }
@@ -83,5 +84,5 @@ export class Board {
     }
   }
 
-  fade(el, ms) { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ opacity: 0.1 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' }); }
+  fade(el, ms) { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ opacity: 0.65 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' }); }
 }

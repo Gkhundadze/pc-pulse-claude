@@ -13,7 +13,7 @@ namespace PcPulse
     // empty, one server is asked at a time, and the app remembers the answer for half an hour.
     internal static class Trace
     {
-        private const int MaxSteps = 30, Batch = 6, Rounds = 3, Timeout = 900, Rest = 1200;
+        private const int MaxSteps = 22, Batch = 4, Rounds = 1, Timeout = 850, Rest = 3200;
         private static readonly Queue<string> Wanted = new Queue<string>();
 
         public static void Request(string ip)

@@ -10,18 +10,40 @@
 <div id="world"><canvas id="scene" aria-hidden="true"></canvas><div id="labels"></div></div>
 
 <aside id="left" class="panel">
-  <div id="health" aria-live="polite"><h1 id="h-title"></h1><p id="h-text"></p></div>
-  <h2 id="t-legend"></h2><div id="legend"></div>
-  <h2 id="t-figures"></h2><div id="figures"></div>
-  <div id="exact"><p></p><button></button></div>
+  <header id="left-head" class="panel-head">
+    <div id="health" aria-live="polite"><h1 id="h-title"></h1><p id="h-text"></p></div>
+    <button id="fold-left" class="icon-btn"></button>
+  </header>
+  <div id="left-body" class="panel-scroll">
+    <div id="chassis-row"></div>
+    <h2 id="t-temps"></h2><div id="temps-box"></div>
+    <h2 id="t-stress"></h2><div id="stress-box"></div>
+    <h2 id="t-legend"></h2><div id="legend"></div>
+    <h2 id="t-figures"></h2><div id="figures"></div>
+    <div id="exact"><p></p><button></button></div>
+  </div>
 </aside>
 
 <aside id="side" class="panel">
-  <div id="feed"><h2 id="t-now"></h2><ol id="board"></ol><div id="notes" aria-live="polite"></div></div>
-  <div id="detail" hidden></div>
+  <div id="feed">
+    <header class="panel-head feed-head">
+      <h2 id="t-now"></h2>
+      <button id="fold-right-feed" class="icon-btn"></button>
+    </header>
+    <ol id="board"></ol>
+    <div id="notes" aria-live="polite"></div>
+  </div>
+  <div id="detail" hidden>
+    <header id="detail-head" class="panel-head"></header>
+    <div id="detail-body" class="panel-scroll"></div>
+  </div>
 </aside>
 
-<section id="metrics"></section>
+<section id="metrics-wrap">
+  <button id="fold-bottom" class="fold-mini"></button>
+  <div id="metrics"></div>
+</section>
+<div id="fold-tabs"></div>
 <nav id="bar"></nav>
 <div id="hello" role="status"></div>
 <div id="tip" role="tooltip" hidden></div>

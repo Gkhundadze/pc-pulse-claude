@@ -9,15 +9,27 @@ const $ = id => document.getElementById(id);
 async function main() {
   const init = await pulse.init();
   setLang(init.state.lang);
-  // canvas text (laptop screen, letter icons) needs the font before the first draw
   await Promise.all(['400', '500', '600'].flatMap(w => [document.fonts.load(`${w} 20px FiraGO`, 'ა'), document.fonts.load(`${w} 20px FiraGO`, 'a1')]));
   let state = init.state, selected = null, spot = null, last = null, eco = false, hotTicks = 0;
   const calm = () => stage.setChill(state.chill || eco);
   const world = $('world'), stage = new Stage($('scene'), world);
-  const hud = new Hud(stage, name => pulse.action(name), sel => { selected = sel?.type === 'app' ? sel.id : null; stage.focus(sel); }, id => { spot = id; stage.orbs.hovered = id; });
+  const hud = new Hud(
+    stage,
+    name => pulse.action(name),
+    sel => { selected = sel?.type === 'app' ? sel.id : null; stage.focus(sel); },
+    id => { spot = id; stage.orbs.hovered = id; },
+    async kind => {
+      const st = await pulse.stress(kind);
+      hud.setStress(st);
+    },
+  );
   stage.load(init.earth).catch(e => console.error('earth textures:', e.message));
 
-  const addIcon = ({ path, url }) => { hud.icons.set(path, url); stage.orbs.addImage(path, url); };
+  const addIcon = ({ path, url }) => {
+    hud.icons.set(path, url);
+    stage.orbs.addImage(path, url);
+    stage.laptop.setIconImage(path, url);
+  };
   init.icons.forEach(addIcon);
   stage.setMode(state.mode); stage.morph = 1;
   calm();
@@ -31,19 +43,20 @@ async function main() {
   pulse.on('icon', addIcon);
   pulse.on('state', st => { state = st; stage.setMode(st.mode); calm(); hud.setState(st); });
   pulse.on('notice', text => hud.notice(text));
+  pulse.on('stress', st => hud.setStress(st));
   pulse.on('snapshot', s => {
     if (window.pulseDebug.patch) s = window.pulseDebug.patch(s);
     last = s;
     dress(s.apps);
     stage.set(s, [T.load, T.screen(s.cpu.total)]);
     hud.set(s);
-    // when a game needs the graphics card, step back to 30 frames
-    hotTicks = Math.max(-5, Math.min(5, hotTicks + ((s.gpu?.util ?? 0) > 92 ? 1 : -1)));
-    if (hotTicks === 5) eco = true; else if (hotTicks === -5) eco = false;
+    const gpuStressing = stage.gpuStress.active;
+    hotTicks = gpuStressing ? 0 : Math.max(-5, Math.min(5, hotTicks + ((s.gpu?.util ?? 0) > 92 ? 1 : -1)));
+    if (hotTicks === 5) eco = true; else if (hotTicks === -5 || gpuStressing) eco = false;
     calm();
   });
 
-  // ---- pointer: a drag moves the camera, a click without a drag chooses a thing
+  // ---- pointer: a drag moves the camera, a click without a drag chooses any part, micro-chip, satellite, or app
   let idle, down = null;
   const wake = () => { document.body.classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => document.body.classList.add('idle'), 3500); };
   wake();
@@ -59,17 +72,33 @@ async function main() {
     if (e.buttons) { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) { down.moved = true; world.className = 'drag'; } return; }
     const p = target(e), app = p?.type === 'app' && last?.apps.find(a => a.id === p.id);
     stage.orbs.hovered = p?.type === 'app' ? p.id : null;
-    world.className = p && p.type !== 'star' && (p.type !== 'bit' || p.of) ? 'point' : '';
+    if (!hud.sel) {
+      const hoverChip = p?.type === 'part' ? p.id : p?.type === 'bit' ? p.id.replace(/^line-/, '') : null;
+      stage.laptop.setHighlight(hoverChip);
+    }
+    world.className = p && p.type !== 'star' ? 'point' : '';
     if (app) hud.tip(e.clientX, e.clientY, app.what, T.more);
     else if (p?.type === 'star') hud.tip(e.clientX, e.clientY, p.name, T.pid(p.pid));
     else if (p?.type === 'node') { const n = hud.nodes.get(p.id); if (n) hud.tip(e.clientX, e.clientY, T.roles[n.role][0], [n.org, hud.placeOf(n)].filter(Boolean).join(', ')); }
+    else if (p?.type === 'space') { const sp = T.spaceObjects[p.id]; if (sp) hud.tip(e.clientX, e.clientY, sp[0], T.more); }
     else if (p?.type === 'globe') hud.tip(e.clientX, e.clientY, T.internet, T.all);
-    else if (p?.type === 'bit') hud.tip(e.clientX, e.clientY, ...T.bits[p.id]);
+    else if (p?.type === 'bit') hud.tip(e.clientX, e.clientY, ...(T.bits[p.id] ?? [p.id, '']));
     else if (p?.type === 'part') hud.tip(e.clientX, e.clientY, T.parts[p.id][0], T.more);
     else hud.tip();
   });
-  addEventListener('pointerup', () => { if (down && !down.moved && down.button === 0) { const h = down.hit; if (h?.type !== 'bit') hud.select(h); else if (h.of) hud.select({ type: 'part', id: h.of }); } down = null; world.className = ''; });
-  world.addEventListener('pointerleave', () => { stage.orbs.hovered = null; hud.tip(); });
+  addEventListener('pointerup', () => {
+    if (down && !down.moved && down.button === 0) {
+      const h = down.hit;
+      if (h && h.type !== 'star') hud.select(h);
+    }
+    down = null;
+    world.className = '';
+  });
+  world.addEventListener('pointerleave', () => {
+    stage.orbs.hovered = null;
+    if (!hud.sel) stage.laptop.setHighlight(null);
+    hud.tip();
+  });
   world.addEventListener('contextmenu', e => e.preventDefault());
 
   // ---- keyboard
@@ -92,10 +121,10 @@ async function main() {
   const loop = now => {
     requestAnimationFrame(loop);
     const cap = eco || state.chill ? 30 : 60, dt = now - prev;
-    if (dt < 800 / cap) return; // 0.8 of a frame: lands on the nearest step of 60, 120 and 144 Hz monitors
+    if (dt < 800 / cap) return;
     prev = now;
     const a = performance.now();
-    stage.frame(Math.min(0.1, dt / 1000), selected ?? spot); // pointing at a row singles out the line of that program
+    stage.frame(Math.min(0.1, dt / 1000), selected ?? spot);
     hud.frame();
     meter.cost += performance.now() - a;
     meter.n++;
@@ -103,13 +132,12 @@ async function main() {
       const fps = meter.n / (now - meter.at) * 1000;
       window.pulseDebug.fps = Math.round(fps);
       window.pulseDebug.cost = +(meter.cost / meter.n).toFixed(2);
-      // weaker graphics: lower the resolution of the scene, text stays sharp
-      slow = fps < cap * 0.75 && now - meter.at < 3000 ? slow + 1 : 0;
+      slow = !stage.gpuStress.active && fps < cap * 0.75 && now - meter.at < 3000 ? slow + 1 : 0;
       if (slow >= 3 && stage.quality > 0.6) { stage.quality -= 0.15; slow = 0; resize(); }
       meter = { n: 0, at: now, cost: 0 };
     }
   };
-  window.pulseDebug = { stage, hud, patch: null };
+  window.pulseDebug = { stage, hud, pulse, patch: null };
   requestAnimationFrame(loop);
 }
 

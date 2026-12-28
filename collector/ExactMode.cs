@@ -55,7 +55,7 @@ namespace PcPulse
             int n = 0;
             while (true)
             {
-                Thread.Sleep((int)Math.Max(100, 950 - (DateTime.UtcNow - last).TotalMilliseconds)); // Emit exits the process when the pipe closes
+                Thread.Sleep((int)Math.Max(80, 450 - (DateTime.UtcNow - last).TotalMilliseconds)); // Emit exits the process when the pipe closes
                 Native.ControlTraceW(0, Session, _flush, 3); // EVENT_TRACE_CONTROL_FLUSH: Windows hands over what it still keeps in its buffers
                 Thread.Sleep(50);
                 DateTime now = DateTime.UtcNow;

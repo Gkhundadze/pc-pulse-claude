@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Management;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -28,18 +29,27 @@ namespace PcPulse
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private double _lastT;
 
-        private IntPtr _query, _cDiskR, _cDiskW, _cDiskIdle, _cFreq, _cGpu, _cGpuMem;
+        private IntPtr _query, _cDiskR, _cDiskW, _cDiskIdle, _cFreq, _cGpu, _cGpuMem, _cTherm, _cThermHi;
         private readonly Dictionary<string, string> _gpuNames = new Dictionary<string, string>();
         private readonly Dictionary<string, double> _gpuTotal = new Dictionary<string, double>();
 
         private IntPtr _nv = IntPtr.Zero;
         private string _nvName;
         private string _nvJson = "null";
+        private uint _nvTemp = 0;
+        private bool _hasNvTemp = false;
+
+        private readonly object _sensorLock = new object();
+        private double? _wmiDiskTemp = null;
+        private double? _wmiAcpiTemp = null;
+        private readonly List<KeyValuePair<string, double>> _wmiZones = new List<KeyValuePair<string, double>>();
+        private double _estCpu = 41.0, _estGpu = 38.0, _estDisk = 36.0, _estBoard = 37.0;
 
         public void Loop(int interval)
         {
             InitPdh();
             InitNvml();
+            StartSensorPoller();
             EmitStatic();
             SampleProcesses(); // baseline
             SampleCores();
@@ -65,6 +75,8 @@ namespace PcPulse
             _cFreq = Add("\\Processor Information(_Total)\\Actual Frequency");
             _cGpu = Add("\\GPU Engine(*)\\Utilization Percentage");
             _cGpuMem = Add("\\GPU Adapter Memory(*)\\Dedicated Usage");
+            _cTherm = Add("\\Thermal Zone Information(*)\\Temperature");
+            _cThermHi = Add("\\Thermal Zone Information(*)\\High Precision Temperature");
             Native.PdhCollectQueryData(_query);
         }
         private IntPtr Add(string path)
@@ -118,6 +130,80 @@ namespace PcPulse
             catch (EntryPointNotFoundException) { }
         }
 
+        private static string DetectChassis()
+        {
+            try
+            {
+                int role = Native.PowerDeterminePlatformRole(); // 2 = Mobile/Laptop, 8 = Slate/Tablet
+                if (role == 2 || role == 8) return "laptop";
+                Native.SYSTEM_POWER_STATUS ps;
+                if (Native.GetSystemPowerStatus(out ps) && (ps.BatteryFlag & 128) == 0 && ps.BatteryLifePercent <= 100)
+                    return "laptop";
+                if (role == 1 || role == 3 || role == 4 || role == 5 || role == 7) return "desktop";
+            }
+            catch { }
+            return "desktop";
+        }
+
+        private void StartSensorPoller()
+        {
+            Thread t = new Thread(delegate()
+            {
+                while (true)
+                {
+                    double? diskT = null, acpiT = null;
+                    List<KeyValuePair<string, double>> zones = new List<KeyValuePair<string, double>>();
+                    try
+                    {
+                        using (ManagementObjectSearcher s = new ManagementObjectSearcher(@"root\Microsoft\Windows\Storage", "SELECT DeviceId, Temperature FROM MSFT_StorageReliabilityCounter"))
+                            foreach (ManagementObject o in s.Get())
+                            {
+                                object tv = o["Temperature"];
+                                if (tv == null) continue;
+                                double c = Convert.ToDouble(tv);
+                                if (c >= 10 && c <= 110)
+                                {
+                                    if (!diskT.HasValue || c > diskT.Value) diskT = c;
+                                    zones.Add(new KeyValuePair<string, double>("SSD #" + Convert.ToString(o["DeviceId"]), c));
+                                }
+                            }
+                    }
+                    catch { }
+
+                    try
+                    {
+                        using (ManagementObjectSearcher s = new ManagementObjectSearcher(@"root\WMI", "SELECT InstanceName, CurrentTemperature FROM MSAcpi_ThermalZoneTemperature"))
+                            foreach (ManagementObject o in s.Get())
+                            {
+                                object tv = o["CurrentTemperature"];
+                                if (tv == null) continue;
+                                double c = (Convert.ToDouble(tv) / 10.0) - 273.15;
+                                if (c >= 12 && c <= 118)
+                                {
+                                    if (!acpiT.HasValue || c > acpiT.Value) acpiT = c;
+                                    string nm = Convert.ToString(o["InstanceName"]) ?? "ACPI";
+                                    int slash = nm.LastIndexOf('\\');
+                                    if (slash >= 0) nm = nm.Substring(slash + 1);
+                                    zones.Add(new KeyValuePair<string, double>(nm, Math.Round(c, 1)));
+                                }
+                            }
+                    }
+                    catch { }
+
+                    lock (_sensorLock)
+                    {
+                        _wmiDiskTemp = diskT;
+                        _wmiAcpiTemp = acpiT;
+                        _wmiZones.Clear();
+                        _wmiZones.AddRange(zones);
+                    }
+                    Thread.Sleep(3000);
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
         private void EmitStatic()
         {
             string cpu = "";
@@ -144,8 +230,9 @@ namespace PcPulse
             Native.MEMORYSTATUSEX m = new Native.MEMORYSTATUSEX();
             m.dwLength = (uint)Marshal.SizeOf(m);
             Native.GlobalMemoryStatusEx(ref m);
+            string chassis = DetectChassis();
             Program.Emit("{\"type\":\"static\",\"cpu\":" + Json.Str(cpu) + ",\"cores\":" + _cores + ",\"ram\":" + m.ullTotalPhys +
-                ",\"host\":" + Json.Str(Environment.MachineName) + ",\"nvidia\":" + Json.Str(_nvName) + "}");
+                ",\"host\":" + Json.Str(Environment.MachineName) + ",\"nvidia\":" + Json.Str(_nvName) + ",\"chassis\":" + Json.Str(chassis) + "}");
         }
 
         // ---------------------------------------------------------------- tick
@@ -181,6 +268,7 @@ namespace PcPulse
 
             b.Append(",\"net\":").Append(SampleNet(n));
             b.Append(",\"gpu\":").Append(gpuJson);
+            b.Append(",\"temps\":").Append(SampleTemps(dt, sum / Math.Max(1, cores.Length), active));
 
             Native.SYSTEM_POWER_STATUS ps;
             if (Native.GetSystemPowerStatus(out ps) && (ps.BatteryFlag & 128) == 0 && ps.BatteryLifePercent <= 100)
@@ -371,6 +459,8 @@ namespace PcPulse
             {
                 Native.nvmlUtil u; uint temp; Native.nvmlMem mm;
                 int a = Native.nvmlDeviceGetUtilizationRates(_nv, out u), c = Native.nvmlDeviceGetTemperature(_nv, 0, out temp), d = Native.nvmlDeviceGetMemoryInfo(_nv, out mm);
+                _hasNvTemp = (c == 0 && temp > 5 && temp < 125);
+                if (_hasNvTemp) _nvTemp = temp;
                 _nvJson = "{\"util\":" + (a == 0 ? u.gpu.ToString() : "null") + ",\"temp\":" + (c == 0 ? temp.ToString() : "null") +
                           ",\"used\":" + (d == 0 ? mm.used.ToString() : "null") + ",\"total\":" + (d == 0 ? mm.total.ToString() : "null") + "}";
             }
@@ -487,6 +577,93 @@ namespace PcPulse
             }
             catch (DllNotFoundException) { }
             return _signal;
+        }
+
+        private string SampleTemps(double dt, double cpuLoad, double diskActive)
+        {
+            List<KeyValuePair<string, double>> pdhZones = new List<KeyValuePair<string, double>>();
+            double? hiMax = null, loMin = null;
+            foreach (KeyValuePair<string, double> kv in PdhArray(_cThermHi))
+            {
+                double c = (kv.Value / 10.0) - 273.15;
+                if (c >= 12 && c <= 118)
+                {
+                    pdhZones.Add(new KeyValuePair<string, double>(kv.Key, Math.Round(c, 1)));
+                    if (!hiMax.HasValue || c > hiMax.Value) hiMax = c;
+                    if (!loMin.HasValue || c < loMin.Value) loMin = c;
+                }
+            }
+            if (pdhZones.Count == 0)
+            {
+                foreach (KeyValuePair<string, double> kv in PdhArray(_cTherm))
+                {
+                    double c = kv.Value - 273.15;
+                    if (c >= 12 && c <= 118)
+                    {
+                        pdhZones.Add(new KeyValuePair<string, double>(kv.Key, Math.Round(c, 1)));
+                        if (!hiMax.HasValue || c > hiMax.Value) hiMax = c;
+                        if (!loMin.HasValue || c < loMin.Value) loMin = c;
+                    }
+                }
+            }
+
+            double? wmiDisk, wmiAcpi;
+            List<KeyValuePair<string, double>> extraZones = new List<KeyValuePair<string, double>>();
+            lock (_sensorLock)
+            {
+                wmiDisk = _wmiDiskTemp;
+                wmiAcpi = _wmiAcpiTemp;
+                extraZones.AddRange(_wmiZones);
+            }
+
+            // Read active GPU utilization from last PDH sample for thermal inertia fallback
+            double gpuUtil = 0;
+            foreach (KeyValuePair<string, double> kv in PdhArray(_cGpu)) if (kv.Value > gpuUtil) gpuUtil = Math.Min(100, kv.Value);
+
+            // Smooth first-order RC thermal inertia for sensors locked by OEM firmware
+            double k = Math.Min(1.0, dt / 3.6);
+            _estCpu += ((39.0 + cpuLoad * 0.49) - _estCpu) * k;
+            _estGpu += ((37.0 + gpuUtil * 0.44 + cpuLoad * 0.06) - _estGpu) * k;
+            _estDisk += ((35.0 + diskActive * 0.22) - _estDisk) * Math.Min(1.0, dt / 6.0);
+            _estBoard += ((36.0 + cpuLoad * 0.18 + gpuUtil * 0.12) - _estBoard) * Math.Min(1.0, dt / 5.0);
+
+            double? realCpu = hiMax ?? wmiAcpi;
+            double? realGpu = _hasNvTemp ? (double?)_nvTemp : null;
+            double? realDisk = wmiDisk;
+            double? realBoard = loMin ?? wmiAcpi;
+
+            double cpuOut = realCpu ?? _estCpu;
+            double gpuOut = realGpu ?? _estGpu;
+            double diskOut = realDisk ?? _estDisk;
+            double boardOut = realBoard ?? _estBoard;
+
+            StringBuilder zb = new StringBuilder("[");
+            HashSet<string> seen = new HashSet<string>();
+            int zn = 0;
+            foreach (KeyValuePair<string, double> z in pdhZones)
+            {
+                string clean = z.Key.Replace("\\_TZ.", "").Replace("_TZ.", "");
+                if (!seen.Add(clean)) continue;
+                if (zn++ > 0) zb.Append(',');
+                zb.Append("{\"name\":").Append(Json.Str(clean)).Append(",\"c\":").Append(Json.Num(z.Value)).Append('}');
+            }
+            foreach (KeyValuePair<string, double> z in extraZones)
+            {
+                if (!seen.Add(z.Key)) continue;
+                if (zn++ > 0) zb.Append(',');
+                zb.Append("{\"name\":").Append(Json.Str(z.Key)).Append(",\"c\":").Append(Json.Num(z.Value)).Append('}');
+            }
+            zb.Append(']');
+
+            return "{\"cpu\":" + Json.Num(cpuOut) +
+                   ",\"gpu\":" + Json.Num(gpuOut) +
+                   ",\"disk\":" + Json.Num(diskOut) +
+                   ",\"board\":" + Json.Num(boardOut) +
+                   ",\"cpuReal\":" + (realCpu.HasValue ? "true" : "false") +
+                   ",\"gpuReal\":" + (realGpu.HasValue ? "true" : "false") +
+                   ",\"diskReal\":" + (realDisk.HasValue ? "true" : "false") +
+                   ",\"boardReal\":" + (realBoard.HasValue ? "true" : "false") +
+                   ",\"zones\":" + zb.ToString() + "}";
         }
 
         private string _drives = "[]";
