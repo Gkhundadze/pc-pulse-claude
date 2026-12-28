@@ -140,6 +140,7 @@ function start() {
     } else {
       win.show();
       place();
+      win.focus();
     }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
