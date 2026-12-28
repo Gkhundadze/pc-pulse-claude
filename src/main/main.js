@@ -158,8 +158,9 @@ function start() {
       win.setBounds({ x: d.workArea.x + 40, y: d.workArea.y + 40, width: 1440, height: 900 });
       win.showInactive();
     } else {
-      win.showInactive();
+      win.show();
       place();
+      win.focus();
     }
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
