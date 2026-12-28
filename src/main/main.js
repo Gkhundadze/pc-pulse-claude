@@ -1,32 +1,36 @@
 'use strict';
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen } = require('electron');
-const { Resolver } = require('node:dns').promises;
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { Collector } = require('./collector');
-const { Geo } = require('./geo');
-const { Model } = require('./model');
-const { Narrator } = require('./narrator');
+const { AcademyBridge, registerScheme } = require('./academy');
+
+registerScheme();
 
 const root = path.resolve(__dirname, '..', '..');
-const nativeDir = app.isPackaged ? process.resourcesPath : path.join(root, 'build');
-const settingsFile = path.join(app.getPath('userData'), 'settings.json');
+const settingsFile = path.join(app.getPath('userData'), 'frontend-world-settings.json');
 const MODES = ['road', 'galaxy', 'circuit'];
-const defaults = { displayId: null, seenHelp: 0, lang: 'ka', mode: 'road', chill: false, trace: true };
+const defaults = { displayId: null, seenHelp: 0, lang: 'ka', mode: 'road', chill: false, academyPath: null };
 
 const STR = {
-  ka: { show: 'ჩვენება', hide: 'დამალვა', screen: 'ეკრანი', main: 'მთავარი', exact: 'ზუსტი რეჟიმი (ადმინისტრატორი)', chill: 'ჩილ რეჟიმი (ნაკლები დატვირთვა)', trace: 'სერვერებამდე გზის გაზომვა', anim: 'ანიმაცია', modes: { road: 'მაგისტრალი', galaxy: 'გალაქტიკა', circuit: 'მიკროსქემა' }, boot: 'Windows-თან ერთად ჩართვა', quit: 'გამოსვლა',
-    errors: { denied: 'ნებართვა არ გაიცა, ამიტომ ვრჩებით დაახლოებით რეჟიმში.', failed: 'ზუსტი რეჟიმი ვერ ჩაირთო. Windows-ის კოდი: ', fatal: 'მონაცემების შემგროვებელი ვერ ჩაირთო:' } },
-  en: { show: 'Show', hide: 'Hide', screen: 'Screen', main: 'main', exact: 'Exact mode (administrator)', chill: 'Chill mode (lighter load)', trace: 'Measure the way to the servers', anim: 'Animation', modes: { road: 'Highway', galaxy: 'Galaxy', circuit: 'Circuit' }, boot: 'Start with Windows', quit: 'Quit',
-    errors: { denied: 'Permission was not given, so figures per program stay approximate.', failed: 'Exact mode did not start. Windows code: ', fatal: 'The data collector did not start:' } },
+  ka: {
+    show: 'ჩვენება', hide: 'დამალვა', screen: 'ეკრანი / პროექტორი', main: 'მთავარი',
+    chill: 'ჩილ რეჟიმი (ნაკლები დატვირთვა)', anim: 'ვიზუალური სტილი',
+    modes: { road: 'მაგისტრალი', galaxy: 'გალაქტიკა', circuit: 'მიკროსქემა' },
+    academy: 'Frontend Academy საქაღალდის არჩევა…', quit: 'გამოსვლა',
+  },
+  en: {
+    show: 'Show', hide: 'Hide', screen: 'Screen / Projector', main: 'main',
+    chill: 'Chill mode (lighter load)', anim: 'Visual style',
+    modes: { road: 'Highway', galaxy: 'Galaxy', circuit: 'Circuit' },
+    academy: 'Select Frontend Academy folder…', quit: 'Quit',
+  },
 };
-const HELP_VERSION = 5; // bump when the help says something new
+const HELP_VERSION = 1;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start);
 
-let win, tray, settings, collector, model, narrator, geo, closing = false;
-const icons = new Map(); // exe path -> data URL, or null while loading
+let win, tray, settings, academy, closing = false;
 
 function loadSettings() {
   try { return { ...defaults, ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')) }; } catch { return { ...defaults }; }
@@ -39,7 +43,7 @@ function save(patch) {
 
 function targetDisplay() {
   const all = screen.getAllDisplays(), primary = screen.getPrimaryDisplay();
-  return all.find(d => d.id === settings.displayId) ?? all.find(d => d.id !== primary.id) ?? primary;
+  return all.find(d => d.id === settings.displayId) ?? primary;
 }
 
 function place() {
@@ -51,11 +55,16 @@ function place() {
 
 function state() {
   return {
-    lang: settings.lang, mode: MODES.includes(settings.mode) ? settings.mode : 'road', chill: settings.chill === true, trace: settings.trace !== false, seenHelp: settings.seenHelp === HELP_VERSION, exact: collector.exactState, fullscreen: win?.isFullScreen() ?? true,
-    autostart: app.getLoginItemSettings().openAtLogin, displays: screen.getAllDisplays().length,
+    lang: settings.lang,
+    mode: MODES.includes(settings.mode) ? settings.mode : 'road',
+    chill: settings.chill === true,
+    seenHelp: settings.seenHelp === HELP_VERSION,
+    fullscreen: win?.isFullScreen() ?? true,
+    displays: screen.getAllDisplays().length,
+    academy: academy ? academy.info() : { available: false, dir: null },
   };
 }
-// The helper's last messages can arrive when the window is already gone.
+
 function tell(channel, data) {
   if (!closing && win && !win.isDestroyed()) win.webContents.send(channel, data);
 }
@@ -73,17 +82,16 @@ function nextDisplay() {
 }
 
 const actions = {
-  exact: () => (collector.exactState === 'on' ? collector.stopExact() : collector.startExact()),
   display: nextDisplay,
   chill: () => save({ chill: !settings.chill }),
   ...Object.fromEntries(MODES.map(m => [`mode:${m}`, () => save({ mode: m })])),
-  lang: () => { save({ lang: settings.lang === 'ka' ? 'en' : 'ka' }); model.lang = settings.lang; },
+  lang: () => save({ lang: settings.lang === 'ka' ? 'en' : 'ka' }),
   helpSeen: () => save({ seenHelp: HELP_VERSION }),
   fullscreen: () => {
     if (win.isFullScreen()) {
       const b = targetDisplay().workArea;
       win.setFullScreen(false);
-      win.setBounds({ x: b.x + Math.round(b.width * 0.12), y: b.y + Math.round(b.height * 0.1), width: Math.round(b.width * 0.76), height: Math.round(b.height * 0.8) });
+      win.setBounds({ x: b.x + Math.round(b.width * 0.08), y: b.y + Math.round(b.height * 0.08), width: Math.round(b.width * 0.84), height: Math.round(b.height * 0.84) });
     } else place();
     pushState();
   },
@@ -98,82 +106,73 @@ function buildTray() {
     { label: t.show, click: () => { win.show(); win.focus(); } },
     { label: t.hide, click: () => win.hide() },
     { type: 'separator' },
-    { label: t.screen, submenu: screen.getAllDisplays().map((d, i) => ({ label: `${i + 1}: ${d.size.width}×${d.size.height}${d.id === screen.getPrimaryDisplay().id ? ` (${t.main})` : ''}`, type: 'radio', checked: d.id === cur, click: () => { save({ displayId: d.id }); place(); } })) },
-    { label: t.exact, type: 'checkbox', checked: collector.exactState === 'on', enabled: collector.exactState !== 'starting', click: actions.exact },
+    {
+      label: t.screen,
+      submenu: screen.getAllDisplays().map((d, i) => ({
+        label: `${i + 1}: ${d.size.width}×${d.size.height}${d.id === screen.getPrimaryDisplay().id ? ` (${t.main})` : ''}`,
+        type: 'radio', checked: d.id === cur,
+        click: () => { save({ displayId: d.id }); place(); },
+      })),
+    },
     { label: t.anim, submenu: MODES.map(m => ({ label: t.modes[m], type: 'radio', checked: state().mode === m, click: actions[`mode:${m}`] })) },
     { label: t.chill, type: 'checkbox', checked: settings.chill === true, click: actions.chill },
-    { label: t.trace, type: 'checkbox', checked: settings.trace !== false, click: () => { save({ trace: settings.trace === false }); model.paths.enabled = settings.trace; } },
-    { label: t.boot, type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, enabled: app.isPackaged, click: i => { app.setLoginItemSettings({ openAtLogin: i.checked }); pushState(); } },
+    { label: t.academy, click: async () => { await academy.pickDir(win); pushState(); } },
     { type: 'separator' },
     { label: t.quit, click: () => app.quit() },
   ]));
 }
 
-function onMessage(m) {
-  if (m.type === 'icon') {
-    if (!m.png) return;
-    icons.set(m.path, `data:image/png;base64,${m.png}`);
-    tell('icon', { path: m.path, url: icons.get(m.path) });
-    return;
-  }
-  if (m.type === 'error') { console.error('collector:', m.where, m.message); return; }
-  model.ingest(m);
-  if (m.type !== 'tick') return;
-  const s = model.snapshot(m);
-  s.story = narrator.story(s, (cc, lang) => geo.countryName(cc, lang));
-  s.health = narrator.health(s);
-  s.notes = narrator.notes(s);
-  delete s.groups;
-  for (const a of s.apps) { delete a.name; delete a.about; }
-  for (const a of s.apps) if (a.path && !icons.has(a.path)) { icons.set(a.path, null); collector.requestIcon(a.path); }
-  if (!win.isDestroyed() && win.isVisible()) tell('snapshot', s);
-}
-
 function start() {
   settings = loadSettings();
-  geo = new Geo(path.join(nativeDir, 'geo'));
-  const names = new Resolver({ timeout: 1500, tries: 2 }); // routers carry their city in their names
-  model = new Model({ geo, selfPid: process.pid, ask: ip => collector.requestTrace(ip), resolve: ip => names.reverse(ip) });
-  model.paths.enabled = settings.trace !== false;
-  model.lang = settings.lang;
-  model.region = app.getLocaleCountryCode() || null;
-  narrator = new Narrator();
-  collector = new Collector(path.join(nativeDir, 'pulse-collector.exe'));
-  collector.on('message', onMessage);
-  collector.on('exact-state', pushState);
-  collector.on('exact-error', text => tell('notice', STR[settings.lang].errors[text.split(':')[0]] + (text.split(':')[1] ?? '')));
-  collector.on('fatal', text => tell('notice', `${STR[settings.lang].errors.fatal} ${text}`));
+  academy = new AcademyBridge(() => settings.academyPath, dir => save({ academyPath: dir }));
+  academy.install();
 
   const icon = nativeImage.createFromPath(path.join(root, 'assets', 'icon.png'));
   const d = targetDisplay();
   win = new BrowserWindow({
-    ...d.bounds, frame: false, show: false, backgroundColor: '#060912', title: 'PC Pulse', icon,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: true },
+    ...d.bounds, frame: false, show: false, backgroundColor: '#060912', title: 'Frontend Pulse 3D', icon,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
-  win.once('ready-to-show', () => { win.showInactive(); place(); });
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.once('ready-to-show', () => {
+    if (process.env.PULSE_SHOTS) {
+      win.setBounds({ x: d.workArea.x + 40, y: d.workArea.y + 40, width: 1440, height: 900 });
+      win.showInactive();
+    } else {
+      win.show();
+      place();
+    }
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
   win.webContents.on('will-navigate', e => e.preventDefault());
+  win.webContents.on('did-fail-load', (_e, code, desc, url, isMain) => console.error('fail-load:', isMain, code, desc, url));
   win.webContents.on('console-message', e => { if (e.level === 'error' || e.level === 'warning') console.error('renderer:', e.message); });
 
   ipcMain.handle('init', () => ({
-    state: state(), icons: [...icons].filter(([, u]) => u).map(([p, url]) => ({ path: p, url })),
+    state: state(),
     earth: Object.fromEntries(['day', 'night', 'bump_roughness_clouds'].map(n => [n, fs.readFileSync(path.join(root, 'assets', 'earth', `earth_${n}_4096.jpg`))])),
   }));
   ipcMain.handle('action', (_e, name) => { if (Object.hasOwn(actions, name)) actions[name](); });
+  ipcMain.handle('pick-academy', async () => {
+    const info = await academy.pickDir(win);
+    pushState();
+    return info;
+  });
 
   win.loadFile(path.join(root, 'dist', 'index.html'));
   tray = new Tray(icon.resize({ width: 16, height: 16 }));
-  tray.setToolTip('PC Pulse');
-  tray.on('click', () => (win.isVisible() ? win.hide() : win.showInactive()));
+  tray.setToolTip('Frontend Pulse 3D');
+  tray.on('click', () => (win.isVisible() ? win.hide() : win.show()));
   buildTray();
 
   screen.on('display-removed', () => { if (win.isFullScreen()) place(); pushState(); });
   screen.on('display-added', () => { if (win.isFullScreen()) place(); pushState(); });
   app.on('second-instance', () => { win.show(); win.focus(); });
-  collector.start();
 
   if (process.env.PULSE_SHOTS) require(path.join(root, 'test', 'shots.js')).run(win, app);
 }
 
 app.on('window-all-closed', () => app.quit());
-app.on('before-quit', () => { closing = true; collector?.stop(); });
+app.on('before-quit', () => { closing = true; });
