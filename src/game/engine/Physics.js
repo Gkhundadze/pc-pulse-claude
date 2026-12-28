@@ -1,16 +1,20 @@
-// Deterministic 3D cosmic platformer & exploration physics engine:
-// Supports circular orbital decks, rectangular platforms, inclined 3D Hard-Light Bridges (toggleable),
-// solid obstacle push-out, Jetpack flight & fuel, coyote-time jumps, camera raycasts, and space-fall rescue.
+// Deterministic 3D Motherboard District & Cosmic Node Physics Engine:
+// Supports PCB decks, chip rooftops, inclined Hard-Light & Copper Bridges, Moving DMA Shuttles,
+// Copper Bus Speed-Boost Lanes, Cooling Fan Updraft Vortices, Voltage Surge Knockback Hazards,
+// box & cylinder SMD component obstacles, Plasma Jump-Pads, Jetpack flight, and safe rescue.
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 export class PhysicsWorld {
   constructor() {
-    this.surfaces = [];     // walkable decks & light-bridges
-    this.obstacles = [];    // solid cylinders / boxes that push the capsule horizontally
-    this.interactables = []; // NPCs, consoles, portals
-    this.collectibles = []; // floating codex shards
-    this.jumpPads = [];     // plasma launch pads that propel the astronaut to higher decks
+    this.surfaces = [];      // static decks, chip roofs, bridges, & moving shuttles
+    this.obstacles = [];     // cylinder & box obstacles (capacitors, coils, chip walls, RJ-45 shell)
+    this.interactables = []; // NPCs, mission beacons, physical switches, hologram consoles
+    this.collectibles = [];  // codex shards
+    this.jumpPads = [];      // plasma launch pads
+    this.speedZones = [];    // copper bus lanes that give 1.75x hover-surf speed boost!
+    this.updrafts = [];      // cooling fan vertical airflow columns
+    this.hazards = [];       // moving voltage surge pulses on unshielded traces
 
     this.player = {
       x: 0, y: 1.2, z: 0,
@@ -26,28 +30,31 @@ export class PhysicsWorld {
       maxFuel: 100,
       jetpacking: false,
       sprinting: false,
+      onSpeedTrace: false,
+      inUpdraft: false,
+      shockTimer: 0,
       justLanded: 0,
       rescuedCount: 0,
       rescueFlash: 0,
       lastSafe: { x: 0, y: 0.6, z: 0 },
     };
 
-    // Tuned low-gravity space-station feel (responsive, zero floaty frustration, fun jetpack!)
     this.cfg = {
       gravity: 21.5,
-      walkSpeed: 7.4,
-      sprintSpeed: 11.2,
+      walkSpeed: 7.8,
+      sprintSpeed: 11.6,
+      traceBoostMult: 1.68,
       accelGround: 28.0,
-      accelAir: 13.5,
+      accelAir: 14.0,
       frictionGround: 16.0,
       dragAir: 2.2,
       jumpVel: 10.2,
       jetAccel: 42.0,
       jetMaxVy: 11.8,
-      jetBurnRate: 30.0,     // ~3.3 seconds of strong continuous climb
+      jetBurnRate: 28.0,
       jetRegenGround: 65.0,
       jetRegenAir: 10.0,
-      stepHeight: 0.68,
+      stepHeight: 0.72,
       voidY: -13.5,
     };
   }
@@ -58,12 +65,9 @@ export class PhysicsWorld {
     this.interactables.length = 0;
     this.collectibles.length = 0;
     this.jumpPads.length = 0;
-  }
-
-  addJumpPad({ id, x, y, z, radius = 1.35, vx = 0, vy = 16.5, vz = 0 }) {
-    const jp = { id, x, y, z, radius, vx, vy, vz, cooldown: 0 };
-    this.jumpPads.push(jp);
-    return jp;
+    this.speedZones.length = 0;
+    this.updrafts.length = 0;
+    this.hazards.length = 0;
   }
 
   setSpawn(x, y, z, yaw = 0) {
@@ -74,23 +78,43 @@ export class PhysicsWorld {
     p.lastSafe = { x, y, z };
   }
 
-  // Circular orbital station deck: top surface at `y`, thickness `thickness`
   addDiscDeck({ id, x, y, z, radius, thickness = 1.4, safe = true, enabled = true }) {
-    const s = { kind: 'disc', id, x, y, z, radius, thickness, safe, enabled };
+    const s = { kind: 'disc', id, x, y, z, radius, thickness, safe, enabled, dx: 0, dy: 0, dz: 0 };
     this.surfaces.push(s);
     return s;
   }
 
-  // Axis-aligned or yaw-rotated rectangular platform / secret ledge
-  addBoxDeck({ id, x, y, z, w, d, yaw = 0, thickness = 1.2, safe = true, enabled = true }) {
+  addBoxDeck({ id, x, y, z, w, d, yaw = 0, thickness = 1.2, safe = true, enabled = true, solidSides = false, baseY = 0 }) {
     const c = Math.cos(-yaw), sn = Math.sin(-yaw);
-    const s = { kind: 'box', id, x, y, z, hw: w * 0.5, hd: d * 0.5, c, sn, thickness, safe, enabled };
+    const s = { kind: 'box', id, x, y, z, hw: w * 0.5, hd: d * 0.5, c, sn, thickness, safe, enabled, dx: 0, dy: 0, dz: 0 };
+    this.surfaces.push(s);
+    if (solidSides && y - baseY > this.cfg.stepHeight) {
+      this.addBoxObstacle({ id: `wall_${id}`, x, y: baseY, z, w, d, height: y - baseY - 0.12, yaw });
+    }
+    return s;
+  }
+
+  // Moving DMA Bus Shuttle platform that carries the player seamlessly along A <-> B!
+  addMovingDeck({ id, ax, ay, az, bx, by, bz, w = 3.8, d = 3.8, speed = 0.7, phase = 0, enabled = true }) {
+    const s = {
+      kind: 'box',
+      moving: true,
+      id,
+      x: ax, y: ay, z: az,
+      ax, ay, az, bx, by, bz,
+      hw: w * 0.5, hd: d * 0.5,
+      c: 1, sn: 0,
+      speed, phase,
+      t: phase,
+      dx: 0, dy: 0, dz: 0,
+      safe: false,
+      enabled,
+    };
     this.surfaces.push(s);
     return s;
   }
 
-  // 3D Hard-Light Data Bridge connecting two 3D points A -> B (supports slope/elevation change & live toggle!)
-  addBridge({ id, ax, ay, az, bx, by, bz, width = 3.0, thickness = 0.7, enabled = true }) {
+  addBridge({ id, ax, ay, az, bx, by, bz, width = 3.2, thickness = 0.7, enabled = true }) {
     const dx = bx - ax, dz = bz - az;
     const lenXZ = Math.max(0.001, Math.hypot(dx, dz));
     const s = {
@@ -100,8 +124,9 @@ export class PhysicsWorld {
       lenXZ,
       hw: width * 0.5,
       thickness,
-      safe: false, // rescues prefer solid station decks
+      safe: false,
       enabled,
+      dx: 0, dy: 0, dz: 0,
     };
     this.surfaces.push(s);
     return s;
@@ -111,26 +136,60 @@ export class PhysicsWorld {
     for (const s of this.surfaces) if (s.id === id) s.enabled = !!enabled;
   }
 
-  // Solid cylinder obstacle (router spires, pillars, NPC pedestals, hologram consoles)
   addCylinderObstacle({ id, x, y, z, radius, height }) {
     const o = { kind: 'cyl', id, x, y, z, radius, height };
     this.obstacles.push(o);
     return o;
   }
 
-  addInteractable({ id, kind, x, y, z, radius = 2.7, label, data = null, enabled = true }) {
+  addBoxObstacle({ id, x, y, z, w, d, height, yaw = 0 }) {
+    const c = Math.cos(-yaw), sn = Math.sin(-yaw);
+    const o = { kind: 'box', id, x, y, z, hw: w * 0.5, hd: d * 0.5, height, c, sn, invC: Math.cos(yaw), invSn: Math.sin(yaw) };
+    this.obstacles.push(o);
+    return o;
+  }
+
+  // Copper PCB Bus Speed-Boost Zone (axis-aligned or segment strip)
+  addSpeedZone({ id, ax, az, bx, bz, width = 2.6, y = 0, enabled = true }) {
+    const dx = bx - ax, dz = bz - az;
+    const len = Math.max(0.001, Math.hypot(dx, dz));
+    const z = { id, ax, az, bx, bz, ux: dx / len, uz: dz / len, len, hw: width * 0.5, y, enabled };
+    this.speedZones.push(z);
+    return z;
+  }
+
+  // Cooling Fan Vertical Airflow Column (lifts astronaut smoothly to upper chip rooftops!)
+  addUpdraft({ id, x, y, z, radius = 2.1, height = 6.5, liftAccel = 36.0, maxVy = 8.4, enabled = true }) {
+    const u = { id, x, y, z, radius, height, liftAccel, maxVy, enabled };
+    this.updrafts.push(u);
+    return u;
+  }
+
+  // Moving High-Voltage Surge Pulse along a damaged trace (knocks player back if active!)
+  addSurgeHazard({ id, ax, y, az, bx, bz, radius = 1.15, speed = 0.55, phase = 0, active = true }) {
+    const hz = { id, ax, y, az, bx, bz, x: ax, z: az, radius, speed, t: phase, active };
+    this.hazards.push(hz);
+    return hz;
+  }
+
+  addJumpPad({ id, x, y, z, radius = 1.35, vx = 0, vy = 16.5, vz = 0 }) {
+    const jp = { id, x, y, z, radius, vx, vy, vz, cooldown: 0 };
+    this.jumpPads.push(jp);
+    return jp;
+  }
+
+  addInteractable({ id, kind, x, y, z, radius = 2.8, label, data = null, enabled = true }) {
     const it = { id, kind, x, y, z, radius, label, data, enabled };
     this.interactables.push(it);
     return it;
   }
 
-  addCollectible({ id, x, y, z, radius = 1.25, collected = false, data = null }) {
+  addCollectible({ id, x, y, z, radius = 1.3, collected = false, data = null }) {
     const c = { id, x, y, z, radius, collected, data };
     this.collectibles.push(c);
     return c;
   }
 
-  // Evaluates surface top height at (px, pz) if (px, pz) lies within the surface footprint (expanded by pad)
   surfaceHeightAt(s, px, pz, pad = 0) {
     if (!s.enabled) return null;
     if (s.kind === 'disc') {
@@ -153,7 +212,6 @@ export class PhysicsWorld {
     return null;
   }
 
-  // Highest valid floor beneath or within stepHeight of `py`
   findFloor(px, py, pz, radius = 0.28) {
     let bestY = -Infinity, bestSurf = null;
     for (const s of this.surfaces) {
@@ -167,39 +225,91 @@ export class PhysicsWorld {
     return bestSurf ? { y: bestY, surface: bestSurf } : null;
   }
 
-  // Advances character physics by fixed/clamped dt.
-  // input: { moveX, moveZ (world-space desired dir, -1..1), jumpPressed, jumpHeld, jetHeld, sprint }
+  isOnSpeedZone(px, py, pz) {
+    for (const z of this.speedZones) {
+      if (!z.enabled || Math.abs(py - z.y) > 0.85) continue;
+      const rx = px - z.ax, rz = pz - z.az;
+      const along = rx * z.ux + rz * z.uz;
+      const perp = Math.abs(-rx * z.uz + rz * z.ux);
+      if (along >= -0.3 && along <= z.len + 0.3 && perp <= z.hw) return true;
+    }
+    return false;
+  }
+
   step(dt, input = {}) {
     const p = this.player, c = this.cfg;
-    const subSteps = dt > 0.025 ? 2 : 1;
-    const h = Math.min(0.05, dt) / subSteps;
+    const clampedDt = Math.min(0.05, dt);
+
+    // 1. Advance Moving DMA Shuttles first and carry player if standing on one!
+    for (const s of this.surfaces) {
+      if (!s.moving || !s.enabled) continue;
+      s.t += clampedDt * s.speed;
+      const wave = 0.5 - 0.5 * Math.cos(s.t * Math.PI); // smooth ease-in-out ping-pong 0..1
+      const nx = s.ax + (s.bx - s.ax) * wave;
+      const ny = s.ay + (s.by - s.ay) * wave;
+      const nz = s.az + (s.bz - s.az) * wave;
+      s.dx = nx - s.x; s.dy = ny - s.y; s.dz = nz - s.z;
+      s.x = nx; s.y = ny; s.z = nz;
+      if (p.grounded && p.surfaceId === s.id) {
+        p.x += s.dx;
+        p.y += s.dy;
+        p.z += s.dz;
+      }
+    }
+
+    // 2. Advance Moving Voltage Surge Hazards
+    let shocked = false;
+    p.shockTimer = Math.max(0, p.shockTimer - clampedDt);
+    for (const hz of this.hazards) {
+      if (!hz.active) continue;
+      hz.t = (hz.t + clampedDt * hz.speed) % 1;
+      hz.x = hz.ax + (hz.bx - hz.ax) * hz.t;
+      hz.z = hz.az + (hz.bz - hz.az) * hz.t;
+      if (p.shockTimer <= 0) {
+        const d = Math.hypot(p.x - hz.x, (p.y + 0.6) - hz.y, p.z - hz.z);
+        if (d < hz.radius + p.radius) {
+          const kx = p.x - hz.x, kz = p.z - hz.z, kl = Math.max(0.01, Math.hypot(kx, kz));
+          p.vx = (kx / kl) * 11.5;
+          p.vz = (kz / kl) * 11.5;
+          p.vy = 5.6;
+          p.grounded = false;
+          p.shockTimer = 0.75;
+          shocked = true;
+        }
+      }
+    }
+
+    const subSteps = clampedDt > 0.025 ? 2 : 1;
+    const h = clampedDt / subSteps;
     const picked = [];
 
     for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
+      p.onSpeedTrace = p.grounded && this.isOnSpeedZone(p.x, p.y, p.z);
+      const boost = p.onSpeedTrace ? c.traceBoostMult : 1.0;
+
       const mx = input.moveX ?? 0, mz = input.moveZ ?? 0;
       const mLen = Math.hypot(mx, mz);
       const nx = mLen > 1e-4 ? mx / mLen : 0;
       const nz = mLen > 1e-4 ? mz / mLen : 0;
       const mag = Math.min(1, mLen);
 
-      p.sprinting = !!(input.sprint && mag > 0.15);
-      const targetSpeed = (p.sprinting ? c.sprintSpeed : c.walkSpeed) * mag;
+      p.sprinting = !!(input.sprint && mag > 0.15) || p.onSpeedTrace;
+      const baseSpd = (input.sprint ? c.sprintSpeed : c.walkSpeed) * boost;
+      const targetSpeed = baseSpd * mag;
       const accel = p.grounded ? c.accelGround : c.accelAir;
 
-      if (mag > 0.02) {
+      if (mag > 0.02 && p.shockTimer < 0.45) {
         p.vx += (nx * targetSpeed - p.vx) * Math.min(1, accel * h);
         p.vz += (nz * targetSpeed - p.vz) * Math.min(1, accel * h);
-        // Smoothly rotate astronaut toward movement vector
         const wantYaw = Math.atan2(nx, nz);
-        let diff = ((wantYaw - p.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        const diff = ((wantYaw - p.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
         p.yaw += diff * Math.min(1, 14 * h);
-      } else {
+      } else if (p.shockTimer < 0.45) {
         const damp = Math.max(0, 1 - (p.grounded ? c.frictionGround : c.dragAir) * h);
         p.vx *= damp;
         p.vz *= damp;
       }
 
-      // Coyote jump
       if (p.grounded) p.coyote = 0.16;
       else p.coyote = Math.max(0, p.coyote - h);
 
@@ -209,7 +319,19 @@ export class PhysicsWorld {
         p.coyote = 0;
       }
 
-      // Jetpack thrust (when airborne & holding Space/Jetpack, or explicit F boost)
+      // Cooling Fan Updraft Vortex check
+      p.inUpdraft = false;
+      for (const u of this.updrafts) {
+        if (!u.enabled) continue;
+        if (p.y >= u.y - 0.3 && p.y <= u.y + u.height && Math.hypot(p.x - u.x, p.z - u.z) <= u.radius) {
+          p.inUpdraft = true;
+          p.grounded = false;
+          p.vy = Math.min(u.maxVy, p.vy + u.liftAccel * h);
+          p.fuel = Math.min(p.maxFuel, p.fuel + 35 * h);
+        }
+      }
+
+      // Jetpack thrust
       const wantJet = !!(input.jetHeld || (!p.grounded && input.jumpHeld && p.vy < 6.8 && p.coyote <= 0));
       if (wantJet && p.fuel > 1.5) {
         if (p.grounded) p.vy = Math.max(p.vy, 3.4);
@@ -223,32 +345,56 @@ export class PhysicsWorld {
         p.fuel = Math.min(p.maxFuel, p.fuel + regen * h);
       }
 
-      // Gravity
-      if (!p.grounded) {
+      if (!p.grounded && !p.inUpdraft) {
         p.vy -= c.gravity * h;
-        // Variable jump cut when button released early
         if (!input.jumpHeld && !p.jetpacking && p.vy > 3.5) p.vy -= c.gravity * 0.85 * h;
       }
 
-      // Integrate horizontal + resolve solid obstacles & platform side walls
+      // Horizontal integration + cylinder & box SMD obstacle resolution
       const prevY = p.y;
       p.x += p.vx * h;
       p.z += p.vz * h;
 
       for (const o of this.obstacles) {
         if (p.y >= o.y + o.height || p.y + p.height <= o.y) continue;
-        const dx = p.x - o.x, dz = p.z - o.z;
-        const dist = Math.hypot(dx, dz), minD = p.radius + o.radius;
-        if (dist < minD) {
-          const ux = dist > 1e-5 ? dx / dist : 1, uz = dist > 1e-5 ? dz / dist : 0;
-          p.x = o.x + ux * minD;
-          p.z = o.z + uz * minD;
-          const vn = p.vx * ux + p.vz * uz;
-          if (vn < 0) { p.vx -= vn * ux; p.vz -= vn * uz; }
+        if (o.kind === 'cyl') {
+          const dx = p.x - o.x, dz = p.z - o.z;
+          const dist = Math.hypot(dx, dz), minD = p.radius + o.radius;
+          if (dist < minD) {
+            const ux = dist > 1e-5 ? dx / dist : 1, uz = dist > 1e-5 ? dz / dist : 0;
+            p.x = o.x + ux * minD;
+            p.z = o.z + uz * minD;
+            const vn = p.vx * ux + p.vz * uz;
+            if (vn < 0) { p.vx -= vn * ux; p.vz -= vn * uz; }
+          }
+        } else if (o.kind === 'box') {
+          const rx = (p.x - o.x) * o.c - (p.z - o.z) * o.sn;
+          const rz = (p.x - o.x) * o.sn + (p.z - o.z) * o.c;
+          const cx = clamp(rx, -o.hw, o.hw), cz = clamp(rz, -o.hd, o.hd);
+          const dx = rx - cx, dz = rz - cz;
+          const d = Math.hypot(dx, dz);
+          if (d < p.radius) {
+            let nlx = 0, nlz = 0;
+            if (d > 1e-5) {
+              nlx = dx / d; nlz = dz / d;
+            } else {
+              const pxPen = o.hw - Math.abs(rx), pzPen = o.hd - Math.abs(rz);
+              if (pxPen < pzPen) nlx = rx >= 0 ? 1 : -1;
+              else nlz = rz >= 0 ? 1 : -1;
+            }
+            const targetLx = cx + nlx * p.radius;
+            const targetLz = cz + nlz * p.radius;
+            p.x = o.x + targetLx * o.invC - targetLz * o.invSn;
+            p.z = o.z + targetLx * o.invSn + targetLz * o.invC;
+            const wnx = nlx * o.invC - nlz * o.invSn;
+            const wnz = nlx * o.invSn + nlz * o.invC;
+            const vn = p.vx * wnx + p.vz * wnz;
+            if (vn < 0) { p.vx -= vn * wnx; p.vz -= vn * wnz; }
+          }
         }
       }
 
-      // Integrate vertical + deck landing
+      // Vertical integration + deck landing
       p.y += p.vy * h;
       const floor = this.findFloor(p.x, prevY, p.z, p.radius * 0.62);
       const wasGrounded = p.grounded;
@@ -257,31 +403,22 @@ export class PhysicsWorld {
 
       if (floor) {
         p.floorY = floor.y;
-        const snapTol = wasGrounded && p.vy <= 0 ? 0.36 : 0.08;
-        if (!p.jetpacking && p.vy <= 0.02 && p.y <= floor.y + snapTol && prevY >= floor.y - 0.55) {
+        const snapTol = wasGrounded && p.vy <= 0 ? 0.40 : 0.08;
+        if (!p.jetpacking && !p.inUpdraft && p.vy <= 0.02 && p.y <= floor.y + snapTol && prevY >= floor.y - 0.55) {
           if (!wasGrounded && p.vy < -3.5) p.justLanded = Math.min(1, -p.vy / 12);
           p.y = floor.y;
           p.vy = 0;
           p.grounded = true;
           p.surfaceId = floor.surface.id;
           if (floor.surface.safe) {
-            // Keep safe respawn point slightly inset from deck edge
-            const s = floor.surface;
-            if (s.kind === 'disc') {
-              const dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz), maxR = Math.max(0.5, s.radius - 1.4);
-              p.lastSafe = d > maxR ? { x: s.x + (dx / d) * maxR, y: floor.y + 0.15, z: s.z + (dz / d) * maxR } : { x: p.x, y: floor.y + 0.15, z: p.z };
-            } else {
-              p.lastSafe = { x: p.x, y: floor.y + 0.15, z: p.z };
-            }
+            p.lastSafe = { x: p.x, y: floor.y + 0.15, z: p.z };
           }
         }
       } else {
-        // Below floor projection for blob shadow
         const below = this.findFloor(p.x, p.y, p.z, 0.1);
         p.floorY = below ? below.y : -999;
       }
 
-      // Autopilot Emergency Rescue if astronaut drifts into deep space
       if (p.y < c.voidY) {
         p.x = p.lastSafe.x;
         p.y = p.lastSafe.y + 1.4;
@@ -296,16 +433,12 @@ export class PhysicsWorld {
       p.rescueFlash = Math.max(0, p.rescueFlash - h * 1.4);
     }
 
-    // Plasma Jump-Pads check
     let launched = false;
     for (const jp of this.jumpPads) {
-      jp.cooldown = Math.max(0, jp.cooldown - dt);
+      jp.cooldown = Math.max(0, jp.cooldown - clampedDt);
       if (jp.cooldown > 0) continue;
-      const dXZ = Math.hypot(p.x - jp.x, p.z - jp.z);
-      if (dXZ <= jp.radius && Math.abs(p.y - jp.y) < 1.2) {
-        p.vx = jp.vx;
-        p.vy = jp.vy;
-        p.vz = jp.vz;
+      if (Math.hypot(p.x - jp.x, p.z - jp.z) <= jp.radius && Math.abs(p.y - jp.y) < 1.2) {
+        p.vx = jp.vx; p.vy = jp.vy; p.vz = jp.vz;
         p.grounded = false;
         p.fuel = p.maxFuel;
         jp.cooldown = 0.65;
@@ -313,20 +446,17 @@ export class PhysicsWorld {
       }
     }
 
-    // Collectibles pickup check
     for (const col of this.collectibles) {
       if (col.collected) continue;
-      const d = Math.hypot(p.x - col.x, (p.y + 0.85) - col.y, p.z - col.z);
-      if (d <= col.radius + p.radius) {
+      if (Math.hypot(p.x - col.x, (p.y + 0.85) - col.y, p.z - col.z) <= col.radius + p.radius) {
         col.collected = true;
         picked.push(col);
       }
     }
 
-    return { picked, launched };
+    return { picked, launched, shocked };
   }
 
-  // Finds best nearby interactable (`[E]`) weighted by distance & facing angle
   nearestInteractable() {
     const p = this.player;
     const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
@@ -344,35 +474,56 @@ export class PhysicsWorld {
     return best;
   }
 
-  // Camera spring-arm raycast against solid cylinder obstacles & platform slabs (returns 0..1 safe fraction)
   raycastFraction(ox, oy, oz, tx, ty, tz) {
     let minT = 1.0;
     const dx = tx - ox, dy = ty - oy, dz = tz - oz;
-
-    // Check cylinder obstacles
     const a = dx * dx + dz * dz;
     if (a > 1e-6) {
       for (const o of this.obstacles) {
-        const r = o.radius + 0.25;
-        const fx = ox - o.x, fz = oz - o.z;
-        const b = 2 * (fx * dx + fz * dz);
-        const c = fx * fx + fz * fz - r * r;
-        const disc = b * b - 4 * a * c;
-        if (disc < 0) continue;
-        const t = (-b - Math.sqrt(disc)) / (2 * a);
-        if (t > 0.05 && t < minT) {
-          const hitY = oy + dy * t;
-          if (hitY >= o.y && hitY <= o.y + o.height) minT = t;
+        if (o.kind === 'cyl') {
+          const r = o.radius + 0.25;
+          const fx = ox - o.x, fz = oz - o.z;
+          const b = 2 * (fx * dx + fz * dz);
+          const c = fx * fx + fz * fz - r * r;
+          const disc = b * b - 4 * a * c;
+          if (disc < 0) continue;
+          const t = (-b - Math.sqrt(disc)) / (2 * a);
+          if (t > 0.05 && t < minT) {
+            const hitY = oy + dy * t;
+            if (hitY >= o.y && hitY <= o.y + o.height) minT = t;
+          }
+        } else if (o.kind === 'box') {
+          // Slab ray-box check in obstacle local XZ space
+          const rox = (ox - o.x) * o.c - (oz - o.z) * o.sn;
+          const roz = (ox - o.x) * o.sn + (oz - o.z) * o.c;
+          const rdx = dx * o.c - dz * o.sn;
+          const rdz = dx * o.sn + dz * o.c;
+          const hw = o.hw + 0.28, hd = o.hd + 0.28;
+          let tmin = 0.02, tmax = minT;
+          if (Math.abs(rdx) < 1e-6) { if (Math.abs(rox) > hw) continue; }
+          else {
+            const t1 = (-hw - rox) / rdx, t2 = (hw - rox) / rdx;
+            tmin = Math.max(tmin, Math.min(t1, t2));
+            tmax = Math.min(tmax, Math.max(t1, t2));
+          }
+          if (Math.abs(rdz) < 1e-6) { if (Math.abs(roz) > hd) continue; }
+          else {
+            const t1 = (-hd - roz) / rdz, t2 = (hd - roz) / rdz;
+            tmin = Math.max(tmin, Math.min(t1, t2));
+            tmax = Math.min(tmax, Math.max(t1, t2));
+          }
+          if (tmax >= tmin && tmin < minT) {
+            const hitY = oy + dy * tmin;
+            if (hitY >= (o.y ?? 0) && hitY <= (o.y ?? 0) + o.height + 0.18) minT = tmin;
+          }
         }
       }
     }
-
-    // Prevent camera dipping through the underside/top of solid orbital decks
     if (Math.abs(dy) > 1e-4) {
       for (const s of this.surfaces) {
         if (!s.enabled || s.kind === 'bridge') continue;
         const top = s.y + 0.22;
-        if ((oy > top && ty < top)) {
+        if (oy > top && ty < top) {
           const t = (top - oy) / dy;
           if (t > 0.05 && t < minT) {
             const hx = ox + dx * t, hz = oz + dz * t;
@@ -381,6 +532,6 @@ export class PhysicsWorld {
         }
       }
     }
-    return clamp(minT, 0.18, 1.0);
+    return clamp(minT, 0.2, 1.0);
   }
 }

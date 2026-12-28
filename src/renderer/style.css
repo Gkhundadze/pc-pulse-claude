@@ -85,7 +85,8 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
 .art-pill:hover { background: rgba(255, 209, 102, 0.26); }
 .telem-line { display: block; margin-top: .5rem; font-size: .76rem; color: var(--ink-3); }
 
-.mission-card { border-left: 3px solid var(--gold); }
+.mission-card { border-left: 3px solid var(--gold); width: 100%; transition: border-color .2s, background .2s; }
+.mission-card:hover { background: rgba(14, 30, 50, 0.94); border-color: var(--cyan); }
 .mission-card.done { border-left-color: var(--mint); }
 .mc-tag { display: flex; align-items: center; gap: .38rem; font-size: .75rem; font-weight: 600; letter-spacing: .05em; color: var(--gold); text-transform: uppercase; }
 .mission-card.done .mc-tag { color: var(--mint); }
@@ -120,6 +121,59 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
 .bar-icon.txt { width: auto; padding: 0 .6rem; border-radius: 99px; font-weight: 600; font-size: .84rem; }
 .bar-icon:hover { background: rgba(255, 255, 255, 0.12); color: var(--ink); }
 .bar-icon.danger:hover { background: rgba(255, 91, 110, 0.28); color: #ffd4da; }
+
+/* ---- Kinetic Board Feedback Badge (Speed-Trace Boost / Updraft) ---- */
+#kinetic-badge {
+  position: fixed; left: 50%; bottom: 7.4rem; transform: translateX(-50%); z-index: 5;
+  padding: .38rem 1.05rem; border-radius: 99px;
+  font-size: .86rem; font-weight: 600; letter-spacing: .02em;
+  pointer-events: none;
+}
+#kinetic-badge.boost {
+  background: rgba(12, 48, 42, 0.92); border: 1.5px solid var(--mint); color: #d4fff2;
+  box-shadow: 0 0 18px rgba(88, 238, 198, 0.35);
+}
+#kinetic-badge.updraft {
+  background: rgba(12, 36, 58, 0.92); border: 1.5px solid var(--cyan); color: #dff8ff;
+  box-shadow: 0 0 18px rgba(75, 232, 255, 0.35);
+}
+
+/* ---- Single-Screen Full Mission & NPC Briefing Modal ---- */
+.console-card.briefing-wide { width: min(64rem, 95vw); max-height: 90vh; }
+.br-speaker { display: flex; align-items: center; gap: .85rem; }
+.br-speaker .dlg-orb { width: 1.4rem; height: 1.4rem; flex: none; }
+.br-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 1.35rem; align-items: start; margin-top: .35rem; }
+@media (max-width: 900px) { .br-grid { grid-template-columns: 1fr; } }
+.br-story {
+  padding: 1.1rem 1.25rem; border-radius: 16px;
+  background: rgba(13, 29, 46, 0.82); border: 1px solid rgba(82, 152, 194, 0.32);
+}
+.br-lead { font-size: 1.01rem; line-height: 1.62; color: var(--ink); }
+.br-note {
+  margin-top: 1rem; padding-top: .85rem; border-top: 1px solid rgba(82, 152, 194, 0.25);
+  font-size: .87rem; line-height: 1.5; color: var(--ink-2);
+}
+.br-roadmap h3 { font-size: .88rem; text-transform: uppercase; letter-spacing: .05em; color: var(--gold); margin-bottom: .65rem; }
+.br-list { display: flex; flex-direction: column; gap: .5rem; }
+.br-step {
+  display: flex; gap: .75rem; align-items: flex-start;
+  padding: .68rem .88rem; border-radius: 13px;
+  background: rgba(14, 28, 44, 0.72); border: 1px solid rgba(82, 152, 194, 0.22);
+}
+.br-step.active { border-color: var(--gold); background: rgba(42, 34, 16, 0.55); }
+.br-step.done { border-color: rgba(88, 238, 198, 0.45); background: rgba(16, 46, 42, 0.48); }
+.br-badge {
+  width: 1.55rem; height: 1.55rem; border-radius: 50%; flex: none;
+  display: grid; place-items: center; font-size: .82rem; font-weight: 700;
+  background: rgba(255, 255, 255, 0.08); color: var(--ink-2);
+}
+.br-step.active .br-badge { background: var(--gold); color: #1a1200; }
+.br-step.done .br-badge { background: var(--mint); color: #042018; }
+.br-meta { flex: 1; min-width: 0; }
+.br-title-row { display: flex; justify-content: space-between; gap: .6rem; align-items: center; }
+.br-title-row b { font-size: .93rem; }
+.br-title-row small { color: var(--cyan); font-weight: 600; font-size: .78rem; white-space: nowrap; }
+.br-meta p { font-size: .84rem; color: var(--ink-2); line-height: 1.4; margin-top: .18rem; }
 
 /* ---- Interaction Pill [E] & Bottom Controls Hint ---- */
 #interact-pill {

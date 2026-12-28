@@ -17,8 +17,8 @@ export class GameHud {
     this.lang = 'ka';
     this.muted = false;
     this.livePulse = false;
-    this.activeNpc = null;      // { id, page }
-    this.activeConsole = null;  // 'switch' | 'router' | 'dns' | 'relay' | 'sanctum'
+    this.briefingNpcId = null; // null = closed, or 'aria' | 'hop' | 'echo' | 'overview'
+    this.activeConsole = null;
     this.codexOpen = false;
     this.stationMarkers = new Map();
 
@@ -29,7 +29,7 @@ export class GameHud {
   get T() { return UI_TEXT[this.lang] ?? UI_TEXT.ka; }
 
   isModalOpen() {
-    return !!(this.activeNpc || this.activeConsole || this.codexOpen);
+    return !!(this.briefingNpcId || this.activeConsole || this.codexOpen);
   }
 
   setAppState(st) {
@@ -41,7 +41,7 @@ export class GameHud {
     if (changed) {
       this.buildStationMarkers();
       this.renderChrome();
-      if (this.activeNpc) this.renderDialogue();
+      if (this.briefingNpcId) this.renderBriefing();
       if (this.activeConsole) this.renderConsole();
       if (this.codexOpen) this.renderCodex();
     }
@@ -65,17 +65,17 @@ export class GameHud {
     const allDone = this.questMgr.allCompleted();
     const artCount = `${this.questMgr.collectedArtifacts.size}/${ARTIFACTS.length}`;
 
-    // Top-Left HUD: Explorer Rank + XP + Jetpack Plasma Bar + Active Mission Card
     this.fuelFill = h('i', {});
     this.telemLine = h('small', { class: 'telem-line' }, '');
 
+    // Clicking the Mission Card opens the full-screen single-view Mission Briefing Modal!
     const missionBlock = allDone
-      ? h('div', { class: 'mission-card done' },
+      ? h('button', { class: 'mission-card done', onclick: () => this.openBriefing('overview') },
           h('div', { class: 'mc-tag' }, '★ ', T.missionTag),
           h('h2', {}, T.allDoneTitle),
           h('p', {}, T.allDoneSub),
         )
-      : h('div', { class: 'mission-card' },
+      : h('button', { class: 'mission-card', onclick: () => this.openBriefing('overview') },
           h('div', { class: 'mc-tag' }, icon('compass'), ' ', T.missionTag, ` (${this.questMgr.completedMissions.size + 1}/${MISSIONS.length})`),
           h('h2', {}, curM.title[this.lang]),
           h('p', {}, curM.objective[this.lang]),
@@ -101,7 +101,6 @@ export class GameHud {
       missionBlock,
     );
 
-    // Top-Right Command Bar: 3 Camera Modes + Live PC Pulse Sync + Codex + Lang + Window controls
     const camGroup = h('div', { class: 'cam-group', role: 'group' },
       ...CAMERA_MODES.map(m => h('button', {
         class: `bar-pill${this.cameraRig.mode === m ? ' on' : ''}`,
@@ -109,15 +108,15 @@ export class GameHud {
       }, T.camModes[m])),
     );
 
+    const briefBtn = h('button', {
+      class: `bar-pill${this.briefingNpcId ? ' on' : ''}`,
+      onclick: () => { this.audio.playClick(); this.toggleBriefing(); },
+    }, icon('compass'), ' ', T.briefingBtn);
+
     const liveBtn = h('button', {
       class: `bar-pill live-btn${this.livePulse ? ' on' : ''}`,
       onclick: () => { this.audio.playClick(); this.cb.toggleLive(!this.livePulse); },
     }, h('span', { class: 'dot' }), this.livePulse ? T.telemetryLive : T.telemetrySim);
-
-    const codexBtn = h('button', {
-      class: `bar-pill${this.codexOpen ? ' on' : ''}`,
-      onclick: () => { this.audio.playClick(); this.toggleCodex(); },
-    }, icon('projects'), ' ', T.codexBtn, ` (${artCount})`);
 
     const warpBtn = h('button', {
       class: 'bar-pill',
@@ -125,28 +124,19 @@ export class GameHud {
       onclick: () => { this.audio.playJump(); this.cb.warpToStation?.(); },
     }, '⚡ ', T.warpDeckBtn);
 
-    const resetBtn = h('button', {
-      class: 'bar-icon',
-      title: T.resetBtn,
-      onclick: () => { this.audio.playClick(); this.cb.resetGame(); },
-    }, '↺');
+    const codexBtn = h('button', {
+      class: `bar-pill${this.codexOpen ? ' on' : ''}`,
+      onclick: () => { this.audio.playClick(); this.toggleCodex(); },
+    }, icon('projects'), ' ', T.codexBtn, ` (${artCount})`);
 
-    const muteBtn = h('button', {
-      class: `bar-icon${this.muted ? ' muted' : ''}`,
-      title: 'Audio',
-      onclick: () => this.cb.action('mute'),
-    }, this.muted ? '🔇' : '🔊');
-
-    const langBtn = h('button', {
-      class: 'bar-icon txt',
-      onclick: () => this.cb.action('lang'),
-    }, this.lang === 'ka' ? 'EN' : 'ქარ');
-
+    const resetBtn = h('button', { class: 'bar-icon', title: T.resetBtn, onclick: () => { this.audio.playClick(); this.cb.resetGame(); } }, '↺');
+    const muteBtn = h('button', { class: `bar-icon${this.muted ? ' muted' : ''}`, onclick: () => this.cb.action('mute') }, this.muted ? '🔇' : '🔊');
+    const langBtn = h('button', { class: 'bar-icon txt', onclick: () => this.cb.action('lang') }, this.lang === 'ka' ? 'EN' : 'ქარ');
     const fullBtn = h('button', { class: 'bar-icon', onclick: () => this.cb.action('fullscreen') }, icon('full'));
     const minBtn = h('button', { class: 'bar-icon', onclick: () => this.cb.action('minimize') }, icon('min'));
     const quitBtn = h('button', { class: 'bar-icon danger', onclick: () => this.cb.action('quit') }, icon('close'));
 
-    $('hud-bar').replaceChildren(camGroup, liveBtn, warpBtn, codexBtn, resetBtn, muteBtn, langBtn, fullBtn, minBtn, quitBtn);
+    $('hud-bar').replaceChildren(camGroup, briefBtn, liveBtn, warpBtn, codexBtn, resetBtn, muteBtn, langBtn, fullBtn, minBtn, quitBtn);
     $('controls-bar').textContent = T.controlsHint;
   }
 
@@ -162,7 +152,16 @@ export class GameHud {
       if (this.telemLine.textContent !== txt) this.telemLine.textContent = txt;
     }
 
-    // [E] Interaction prompt
+    // Kinetic Board Feedback Badge (Speed-Trace Boost / Cooling Updraft)
+    const kb = $('kinetic-badge');
+    if (!this.isModalOpen() && (player.onSpeedTrace || player.inUpdraft)) {
+      kb.hidden = false;
+      kb.textContent = player.inUpdraft ? this.T.updraftBadge : this.T.boostBadge;
+      kb.className = player.inUpdraft ? 'updraft' : 'boost';
+    } else {
+      kb.hidden = true;
+    }
+
     const pill = $('interact-pill');
     if (nearestIt && !this.isModalOpen()) {
       pill.hidden = false;
@@ -173,15 +172,14 @@ export class GameHud {
       pill.hidden = true;
     }
 
-    // 3D -> 2D Station Labels (visible cleanly in Tactical & Star-Map modes or at medium range)
     const showMarkers = !this.isModalOpen();
     for (const [, o] of this.stationMarkers) {
       if (!showMarkers) { o.el.classList.add('gone'); continue; }
       const p3 = o.st.pos.clone();
-      p3.y += 4.6;
+      p3.y += 4.5;
       const dist = camera.position.distanceTo(p3);
       p3.project(camera);
-      const onScreen = p3.z < 1 && Math.abs(p3.x) < 0.94 && Math.abs(p3.y) < 0.90 && (this.cameraRig.mode !== 'chase' || dist > 11);
+      const onScreen = p3.z < 1 && Math.abs(p3.x) < 0.94 && Math.abs(p3.y) < 0.90 && (this.cameraRig.mode !== 'chase' || dist > 10);
       o.el.classList.toggle('gone', !onScreen);
       if (onScreen) {
         const sx = (p3.x * 0.5 + 0.5) * w;
@@ -199,58 +197,82 @@ export class GameHud {
     this.toastTimer = setTimeout(() => { el.className = ''; }, 4300);
   }
 
-  // ------------------------------------------------------------------ NPC Dialogue
-  openNpc(npcId) {
+  // ------------------------------------------------------------------ Single-Screen Unified Mission & NPC Briefing Modal!
+  toggleBriefing() {
+    if (this.briefingNpcId) { this.closeModals(); return; }
+    this.openBriefing('overview');
+  }
+
+  openBriefing(npcIdOrOverview = 'overview') {
     this.activeConsole = null;
     $('console-modal').hidden = true;
     this.codexOpen = false;
     $('codex-modal').hidden = true;
 
-    this.activeNpc = { id: npcId, page: 0 };
-    this.questMgr.recordNpcTalk(npcId);
+    this.briefingNpcId = npcIdOrOverview;
+    if (NPCS[npcIdOrOverview]) this.questMgr.recordNpcTalk(npcIdOrOverview);
     this.audio.playClick();
     this.renderChrome();
-    this.renderDialogue();
+    this.renderBriefing();
   }
 
-  advanceNpc() {
-    if (!this.activeNpc) return;
-    const def = NPCS[this.activeNpc.id];
-    const pages = def.pages[this.lang];
-    if (this.activeNpc.page < pages.length - 1) {
-      this.activeNpc.page++;
-      this.audio.playClick();
-      this.renderDialogue();
-    } else {
-      this.closeModals();
-    }
-  }
+  renderBriefing() {
+    const wrap = $('briefing-modal');
+    if (!this.briefingNpcId) { wrap.hidden = true; return; }
+    wrap.hidden = false;
 
-  renderDialogue() {
-    const box = $('dialogue-modal');
-    if (!this.activeNpc) { box.hidden = true; return; }
-    const def = NPCS[this.activeNpc.id];
-    const pages = def.pages[this.lang];
-    const isLast = this.activeNpc.page >= pages.length - 1;
+    const npc = NPCS[this.briefingNpcId] ?? NPCS.aria;
+    const curM = this.questMgr.currentMission();
 
-    box.hidden = false;
-    box.replaceChildren(
-      h('div', { class: 'dlg-head', style: `--npc:${def.color}` },
-        h('span', { class: 'dlg-orb' }),
-        h('strong', {}, def.name[this.lang]),
-        h('span', { class: 'dlg-step' }, `${this.activeNpc.page + 1}/${pages.length}`),
+    const missionRows = MISSIONS.map(m => {
+      const done = this.questMgr.completedMissions.has(m.id);
+      const active = !done && curM?.id === m.id;
+      return h('div', { class: `br-step${done ? ' done' : active ? ' active' : ''}` },
+        h('span', { class: 'br-badge' }, done ? '✓' : active ? '▶' : '•'),
+        h('div', { class: 'br-meta' },
+          h('div', { class: 'br-title-row' },
+            h('b', {}, m.title[this.lang]),
+            h('small', {}, `+${m.xp} XP`),
+          ),
+          h('p', {}, m.objective[this.lang]),
+        ),
+      );
+    });
+
+    const modal = h('div', { class: 'console-card briefing-wide', onclick: e => e.stopPropagation() },
+      h('header', { class: 'modal-head' },
+        h('div', { class: 'br-speaker', style: `--npc:${npc.color}` },
+          h('span', { class: 'dlg-orb' }),
+          h('div', {},
+            h('span', { class: 'sector-kicker' }, this.T.sectorName),
+            h('h2', {}, npc.name[this.lang]),
+          ),
+        ),
+        h('button', { class: 'bar-icon', onclick: () => this.closeModals() }, icon('close')),
       ),
-      h('p', { class: 'dlg-body' }, pages[this.activeNpc.page]),
-      h('div', { class: 'dlg-actions' },
-        h('button', { class: 'btn-primary', onclick: () => this.advanceNpc() }, isLast ? this.T.close : this.T.next),
+      h('div', { class: 'br-grid' },
+        h('div', { class: 'br-story' },
+          h('p', { class: 'br-lead' }, npc.summary[this.lang]),
+          h('div', { class: 'br-note' }, this.T.briefingDistrictNote),
+        ),
+        h('div', { class: 'br-roadmap' },
+          h('h3', {}, this.T.briefingRoadmap),
+          h('div', { class: 'br-list' }, ...missionRows),
+        ),
+      ),
+      h('footer', { class: 'modal-foot' },
+        h('button', { class: 'btn-primary', onclick: () => this.closeModals() }, this.T.acceptBriefing),
       ),
     );
+
+    wrap.replaceChildren(modal);
+    wrap.onclick = () => this.closeModals();
   }
 
   // ------------------------------------------------------------------ Hologram Puzzle Consoles
   openConsole(kind) {
-    this.activeNpc = null;
-    $('dialogue-modal').hidden = true;
+    this.briefingNpcId = null;
+    $('briefing-modal').hidden = true;
     this.codexOpen = false;
     $('codex-modal').hidden = true;
 
@@ -283,12 +305,7 @@ export class GameHud {
             ? P.switchErrGw
             : P.switchErrSub;
 
-      const customInput = h('input', {
-        type: 'text',
-        class: 'ip-input',
-        value: s.auxDockIp,
-        placeholder: '192.168.1.24',
-      });
+      const customInput = h('input', { type: 'text', class: 'ip-input', value: s.auxDockIp, placeholder: '192.168.1.24' });
       const applyIp = ip => {
         this.cb.mutateNetwork(() => this.networkSim.setAuxDockIp(ip));
         this.renderConsole();
@@ -301,10 +318,7 @@ export class GameHud {
           h('div', { class: `pz-port ${diag.lanOk ? 'ok' : 'bad'}` }, h('span', {}, P.switchTarget), h('code', {}, s.auxDockIp)),
         ),
         h('div', { class: 'pz-chips' },
-          ...presets.map(ip => h('button', {
-            class: `pz-chip${s.auxDockIp === ip ? ' on' : ''}`,
-            onclick: () => applyIp(ip),
-          }, ip)),
+          ...presets.map(ip => h('button', { class: `pz-chip${s.auxDockIp === ip ? ' on' : ''}`, onclick: () => applyIp(ip) }, ip)),
         ),
         h('div', { class: 'pz-custom' },
           customInput,
@@ -389,8 +403,8 @@ export class GameHud {
       content = h('div', { class: 'pz-body' },
         hopRow(P.relayHop1, 'router', [['alpha', 'Relay Alpha'], ['beta', 'Relay Beta']]),
         hopRow(P.relayHop2, 'alpha', [['beta', 'Relay Beta'], ['gamma', 'Relay Gamma']]),
-        hopRow(P.relayHop3, 'beta', [['alpha', 'Relay Alpha (Loop)'], ['broken_direct', 'Direct Sanctum (Severed ✕)']]),
-        hopRow(P.relayHop4, 'gamma', [['sanctum', 'Server Sanctum ✓'], ['alpha', 'Relay Alpha']]),
+        hopRow(P.relayHop3, 'beta', [['alpha', 'Relay Alpha (Loop)'], ['broken_direct', 'Direct Server (Severed ✕)']]),
+        hopRow(P.relayHop4, 'gamma', [['sanctum', 'Cloud Server ✓'], ['alpha', 'Relay Alpha']]),
         h('div', { class: 'trace-box' }, h('small', {}, P.relayPathLabel), h('code', {}, traceStr)),
         h('div', { class: `pz-status ${diag.routeOk ? 'ok' : 'bad'}` }, statusTxt),
       );
@@ -438,8 +452,8 @@ export class GameHud {
   // ------------------------------------------------------------------ Explorer Codex Modal
   toggleCodex() {
     if (this.codexOpen) { this.closeModals(); return; }
-    this.activeNpc = null;
-    $('dialogue-modal').hidden = true;
+    this.briefingNpcId = null;
+    $('briefing-modal').hidden = true;
     this.activeConsole = null;
     $('console-modal').hidden = true;
     this.codexOpen = true;
@@ -482,10 +496,10 @@ export class GameHud {
   }
 
   closeModals() {
-    this.activeNpc = null;
+    this.briefingNpcId = null;
     this.activeConsole = null;
     this.codexOpen = false;
-    $('dialogue-modal').hidden = true;
+    $('briefing-modal').hidden = true;
     $('console-modal').hidden = true;
     $('codex-modal').hidden = true;
     this.cb.onModalClosed?.();

@@ -20,10 +20,10 @@ export class CameraRig {
     this.pitch = 0.30;
     this.zoomScale = 1.0;
 
-    this.overviewCenter = new THREE.Vector3(0, 2, -26);
-    this.overviewYaw = 0.32;
-    this.overviewPitch = 0.56;
-    this.overviewDist = 62;
+    this.overviewCenter = new THREE.Vector3(-4, 2, -26);
+    this.overviewYaw = 0.28;
+    this.overviewPitch = 0.54;
+    this.overviewDist = 78;
 
     this.curPos = new THREE.Vector3(0, 6, 12);
     this.curLook = new THREE.Vector3(0, 1.4, 0);

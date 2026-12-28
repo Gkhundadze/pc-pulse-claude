@@ -3,12 +3,15 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { Globe } from '../../../renderer/scene/globe.js';
 import { ARTIFACTS, NPCS } from './missions.js';
 
-// Builds the entire 3D cosmic environment for World 1 MVP: Network Orbital Sector ("The Lost Packet"):
-// - Deep FBM Space Nebula + 2,600 Starfield + distant Planet/Moon/Sun/Satellites (reusing PC Pulse's Globe!)
-// - 6 Orbital Stations + 1 Hidden Lower Jetpack Vault
-// - 5 Dynamic Hard-Light Data Bridges (custom hex-energy GLSL shader that solidifies when routes restore!)
-// - 3 Animated Hovering Droid NPCs (ARIA-7, CAPT. HOP, ECHO), 5 Hologram Consoles, 6 Rotating Codex Crystals
-// - Live 3D Simulated Packet Comets & TTL/Collision Spark Rings flying along actual NetworkSim hops!
+// Builds District 01 of the Colossal Cosmic Motherboard ("ქსელის უბანი პლატაზე — NIC & Network Harbor"):
+// 1. Playable PCB District (62m x 56m) with real etched copper trace shader, gold vias, PCIe x1 slot,
+//    64-pin LAN Controller IC rooftop, Cooling Fan Updraft Vortex, Moving DMA Data Shuttle,
+//    M.2 Wi-Fi Daughterboard + vibrating 25MHz Quartz Crystal, H5007NL Magnetics Surge Transformer,
+//    and Colossal RJ-45 Ethernet Harbor Gate on the cliff edge of the Motherboard!
+// 2. Distant Mega-Motherboard Horizon Landmarks (CPU Socket Citadel + 16 Golden Core Skyscrapers + Copper Heatpipes,
+//    DDR5 RAM Monolith Canyon, GPU Twin-Fan Reactor) showing this is 1 neighborhood of a huge map!
+// 3. Off-Board Cosmic Network Nodes extending from the RJ-45 Port into space (Router Node, DNS Star-Node,
+//    Transit Relay Node + Secret Jetpack Vault, and Cloud Server Sanctum).
 
 const NOISE = /* glsl */`
 float hash(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -19,18 +22,20 @@ float fbm(vec3 p){ float a = .5, s = 0.; for (int i = 0; i < 4; i++) { s += a * 
 `;
 
 export const STATIONS = {
-  origin:  { id: 'origin',  pos: new THREE.Vector3(0, 0, 0),       r: 7.4, color: '#4be8ff', title: 'Origin Habitat (192.168.1.10)' },
-  switch:  { id: 'switch',  pos: new THREE.Vector3(0, 0.4, -18.5), r: 7.8, color: '#58eec6', title: 'Switch Ring Plaza (L2 LAN)' },
-  router:  { id: 'router',  pos: new THREE.Vector3(0, 1.5, -38.0), r: 8.6, color: '#ffb84d', title: 'Router Spire (192.168.1.1)' },
-  dns:     { id: 'dns',     pos: new THREE.Vector3(-22, 2.7, -43), r: 7.4, color: '#70b5ff', title: 'DNS Stellar Observatory' },
-  relay:   { id: 'relay',   pos: new THREE.Vector3(9.5, 2.9, -58), r: 8.6, color: '#ff8a5c', title: 'Transit Relay Belt (TTL)' },
-  sanctum: { id: 'sanctum', pos: new THREE.Vector3(0, 4.6, -81.0), r: 9.2, color: '#c68bff', title: 'Server Sanctum (104.21.44.12)' },
+  pcb_spawn: { id: 'pcb_spawn', pos: new THREE.Vector3(0, 0, 14),       r: 8,   color: '#58eec6', title: 'PCIe Bus Terminal (Motherboard)' },
+  lan_chip:  { id: 'lan_chip',  pos: new THREE.Vector3(-13.5, 3.2, -5), r: 6.5, color: '#4be8ff', title: 'U12 LAN Controller IC (Rooftop)' },
+  wifi_m2:   { id: 'wifi_m2',   pos: new THREE.Vector3(16.5, 2.2, -10), r: 6.5, color: '#ffb84d', title: 'M.2 Wi-Fi Radio & 25MHz Crystal' },
+  rj45_port: { id: 'rj45_port', pos: new THREE.Vector3(0, 0, -25.5),    r: 7,   color: '#58eec6', title: 'RJ-45 Harbor & H5007NL Magnetics' },
+  router:    { id: 'router',    pos: new THREE.Vector3(0, 1.6, -49.0),  r: 8.4, color: '#ffb84d', title: 'Router Node (192.168.1.1)' },
+  dns:       { id: 'dns',       pos: new THREE.Vector3(-22, 2.8, -56),  r: 7.4, color: '#70b5ff', title: 'DNS Star-Node (Port 53)' },
+  relay:     { id: 'relay',     pos: new THREE.Vector3(9.5, 3.0, -70),  r: 8.6, color: '#ff8a5c', title: 'Transit Relay Node (TTL)' },
+  sanctum:   { id: 'sanctum',   pos: new THREE.Vector3(0, 4.6, -93.0),  r: 9.2, color: '#c68bff', title: 'Cloud Server Node (104.21.44.12)' },
 };
 
 const RELAY_PODS = {
-  alpha: new THREE.Vector3(3.5, 5.4, -52.5),
-  beta:  new THREE.Vector3(16.5, 5.8, -56.5),
-  gamma: new THREE.Vector3(7.0, 6.2, -67.5),
+  alpha: new THREE.Vector3(3.5, 5.6, -64.5),
+  beta:  new THREE.Vector3(16.5, 6.0, -68.5),
+  gamma: new THREE.Vector3(7.0, 6.4, -79.5),
 };
 
 export class SectorBuilder {
@@ -40,17 +45,20 @@ export class SectorBuilder {
     this.group = new THREE.Group();
     this.scene.add(this.group);
 
-    this.u = { uTime: { value: 0 }, uVictory: { value: 0 } };
+    this.u = { uTime: { value: 0 }, uVictory: { value: 0 }, uSurge: { value: 1 }, uLoad: { value: 0.25 } };
     this.bridgeMeshes = new Map();
     this.npcMeshes = [];
     this.artifactMeshes = new Map();
-    this.stationRings = [];
     this.packets = [];
+    this.surgeOrbs = [];
     this.waypointPos = new Map();
+    this.cpuTowers = [];
 
     this.buildCosmicSky();
     this.buildPlanetBackdrop();
-    this.buildStationsAndBridges();
+    this.buildColossalMotherboardHorizon();
+    this.buildPlayableNicDistrict();
+    this.buildOffBoardNetworkNodes();
     this.buildNpcsAndConsoles();
     this.buildArtifacts();
     this.buildPacketStreamPool();
@@ -62,8 +70,7 @@ export class SectorBuilder {
   }
 
   buildCosmicSky() {
-    // Deep Space Nebula Dome
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(185, 36, 24), new THREE.ShaderMaterial({
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(260, 36, 24), new THREE.ShaderMaterial({
       uniforms: this.u,
       side: THREE.BackSide,
       depthWrite: false,
@@ -72,40 +79,36 @@ export class SectorBuilder {
         uniform float uTime, uVictory; varying vec3 vP; ${NOISE}
         void main(){
           vec3 p = normalize(vP);
-          float n = fbm(p * 2.4 + vec3(uTime * .005, 0., uTime * .004));
-          float m = fbm(p * 4.8 - n * 1.5 + uTime * .004);
-          vec3 base = mix(vec3(.004, .009, .022), vec3(.010, .024, .050), smoothstep(-.6, .7, p.y));
-          vec3 nebTeal = vec3(.02, .16, .24) * pow(max(0., n * m * 2.2), 2.1);
-          vec3 nebViolet = vec3(.14, .04, .22) * pow(m, 2.8) * smoothstep(-.3, .65, p.y);
-          vec3 nebGold = vec3(.18, .09, .03) * pow(n, 3.4) * (.35 + .65 * uVictory);
+          float n = fbm(p * 2.5 + vec3(uTime * .004, 0., uTime * .003));
+          float m = fbm(p * 4.8 - n * 1.4 + uTime * .004);
+          vec3 base = mix(vec3(.003, .008, .020), vec3(.009, .025, .048), smoothstep(-.5, .7, p.y));
+          vec3 nebTeal = vec3(.02, .16, .22) * pow(max(0., n * m * 2.2), 2.1);
+          vec3 nebViolet = vec3(.12, .04, .20) * pow(m, 2.9) * smoothstep(-.3, .65, p.y);
+          vec3 nebGold = vec3(.18, .10, .03) * pow(n, 3.3) * (.3 + .7 * uVictory);
           gl_FragColor = vec4(base + nebTeal + nebViolet + nebGold, 1.);
         }`,
     }));
     sky.renderOrder = -20;
     this.group.add(sky);
 
-    // 2,600 Multi-Color Cosmic Stars
-    const count = 2600;
+    const count = 2800;
     const pos = new Float32Array(count * 3);
     const seed = new Float32Array(count);
     for (let i = 0; i < count; i++) {
-      const v = new THREE.Vector3().randomDirection().multiplyScalar(95 + Math.random() * 75);
+      const v = new THREE.Vector3().randomDirection().multiplyScalar(120 + Math.random() * 110);
       v.toArray(pos, i * 3);
       seed[i] = Math.random();
     }
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     sg.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
-    const stars = new THREE.Points(sg, new THREE.ShaderMaterial({
-      uniforms: this.u,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
+    this.group.add(new THREE.Points(sg, new THREE.ShaderMaterial({
+      uniforms: this.u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */`
         attribute float seed; uniform float uTime; varying float vS;
         void main(){
           vS = seed;
-          float tw = .65 + .35 * sin(uTime * (.8 + seed * 2.5) + seed * 50.);
+          float tw = .65 + .35 * sin(uTime * (.8 + seed * 2.4) + seed * 50.);
           vec4 mv = modelViewMatrix * vec4(position, 1.);
           gl_Position = projectionMatrix * mv;
           gl_PointSize = (1.2 + 2.8 * pow(seed, 3.)) * tw;
@@ -114,188 +117,416 @@ export class SectorBuilder {
         varying float vS;
         void main(){
           float d = length(gl_PointCoord - .5) * 2.;
-          vec3 col = mix(vec3(.62, .84, 1.), vec3(1., .86, .66), fract(vS * 9.1));
+          vec3 col = mix(vec3(.62, .85, 1.), vec3(1., .86, .66), fract(vS * 9.1));
           gl_FragColor = vec4(col * smoothstep(1., .1, d) * (.45 + .55 * vS), 1.);
         }`,
-    }));
-    this.group.add(stars);
+    })));
   }
 
   buildPlanetBackdrop() {
-    // Reuse PC Pulse's Earth + Moon + Sun + Orbiting Starlink/GPS Satellites as a grand planetary vista!
     this.globe = new Globe();
-    this.globe.group.position.set(34, -12, -52);
-    this.globe.group.scale.setScalar(2.6);
+    this.globe.group.position.set(42, -10, -68);
+    this.globe.group.scale.setScalar(3.1);
     this.globe.setSatelliteTraffic(true);
     this.group.add(this.globe.group);
   }
 
-  // Helper to construct a futuristic orbital station platform + physics deck + glowing rim ring
-  makeOrbitalPlatform({ id, pos, r, color, safe = true }) {
-    const g = new THREE.Group();
-    g.position.copy(pos);
+  // Distant Mega-Motherboard Continents & Skyline (CPU Citadel, Heatpipes, DDR5 RAM Canyon, GPU Reactor!)
+  // Shows viscerally that our playable Network District is 1 neighborhood on a massive open-world PCB!
+  buildColossalMotherboardHorizon() {
+    const horizon = new THREE.Group();
 
-    const col = new THREE.Color(color);
-    const deckMat = new THREE.MeshStandardMaterial({ color: 0x0b1726, roughness: 0.56, metalness: 0.48 });
-    const underMat = new THREE.MeshStandardMaterial({ color: 0x07101a, roughness: 0.62, metalness: 0.65 });
-    const rimMat = new THREE.MeshBasicMaterial({ color: col });
-
-    const topDisc = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.94, 0.55, 36), deckMat);
-    topDisc.position.y = -0.275;
-    const underCone = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.72, r * 0.22, 2.4, 24), underMat);
-    underCone.position.y = -1.7;
-    const thrusterCore = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.24, r * 0.14, 0.35, 18), rimMat);
-    thrusterCore.position.y = -2.95;
-
-    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(r - 0.12, 0.075, 10, 48).rotateX(Math.PI / 2), rimMat);
-    rimRing.position.y = 0.02;
-
-    // Sci-Fi Cybernetic Hex & Circuit Deck Shader Overlay (eliminates bare flat-floor look!)
-    const floorOverlay = new THREE.Mesh(new THREE.CircleGeometry(r - 0.18, 48).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-      uniforms: { uTime: this.u.uTime, uColor: { value: col }, uRad: { value: r } },
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    // Expanded Mega-PCB Base Slab stretching West & South-West into the horizon (-150..+31, -30..+110)
+    const megaBoardMat = new THREE.ShaderMaterial({
+      uniforms: this.u,
+      vertexShader: 'varying vec2 vW; void main(){ vec4 wp = modelMatrix * vec4(position, 1.); vW = wp.xz; gl_Position = projectionMatrix * viewMatrix * wp; }',
       fragmentShader: /* glsl */`
-        uniform float uTime, uRad; uniform vec3 uColor; varying vec2 vP;
-        float hexDist(vec2 p){ p = abs(p); return max(dot(p, normalize(vec2(1., 1.732))), p.x); }
+        uniform float uTime; varying vec2 vW;
         void main(){
-          float d = length(vP), a = atan(vP.y, vP.x);
-          // Hexagonal tiling
-          vec2 r = vec2(1., 1.732), h = r * .5, q = vP * 1.15;
-          vec2 a1 = mod(q, r) - h, b1 = mod(q - h, r) - h;
-          vec2 gv = dot(a1, a1) < dot(b1, b1) ? a1 : b1;
-          float hexLine = smoothstep(.055, .01, abs(.5 - hexDist(gv)));
-          // Concentric circuit rings & 8 radial bus traces
-          float rings = smoothstep(.045, .0, abs(fract(d * .45) - .5) - .46);
-          float spokes = smoothstep(.04, .0, abs(sin(a * 4.))) * step(1.6, d);
-          float pulse = exp(-pow(d - mod(uTime * 3.2, uRad), 2.) * 1.8) * .35;
-          float intensity = hexLine * .15 + rings * .24 + spokes * .14 + pulse * (hexLine + .25);
-          gl_FragColor = vec4(uColor * intensity, clamp(intensity, 0., .75));
+          vec2 g = abs(fract(vW * .25) - .5);
+          float trace = smoothstep(.04, .0, min(g.x, g.y));
+          float pulse = pow(fract(vW.x * .03 + vW.y * .02 - uTime * .35), 18.);
+          vec3 pcb = vec3(.018, .058, .054) + vec3(.02, .11, .09) * trace + vec3(.12, .55, .48) * trace * pulse;
+          gl_FragColor = vec4(pcb, 1.);
         }`,
-    }));
-    floorOverlay.position.y = 0.014;
+    });
+    const westContinent = new THREE.Mesh(new THREE.BoxGeometry(120, 2.2, 130), megaBoardMat);
+    westContinent.position.set(-92, -1.25, 34);
+    const southContinent = new THREE.Mesh(new THREE.BoxGeometry(64, 2.2, 74), megaBoardMat);
+    southContinent.position.set(0, -1.25, 62);
+    horizon.add(westContinent, southContinent);
 
-    // Perimeter Sci-Fi Energy Bollards with glowing light strips
-    for (let i = 0; i < 8; i++) {
-      const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      const bx = Math.cos(ang) * (r - 0.55), bz = Math.sin(ang) * (r - 0.55);
-      const post = new THREE.Mesh(new RoundedBoxGeometry(0.18, 0.65, 0.18, 2, 0.03), underMat);
-      post.position.set(bx, 0.325, bz);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.42, 0.21), rimMat);
-      cap.position.set(bx, 0.36, bz);
-      cap.lookAt(0, 0.36, 0);
-      g.add(post, cap);
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x33485c, roughness: 0.35, metalness: 0.8 });
+    const darkSilicon = new THREE.MeshStandardMaterial({ color: 0x101c2a, roughness: 0.45, metalness: 0.65 });
+    const copperMat = new THREE.MeshStandardMaterial({ color: 0xd4743b, roughness: 0.28, metalness: 0.88, emissive: 0x3d1604 });
+    const goldMat = new THREE.MeshBasicMaterial({ color: 0xffc83d });
+    const ramRgbMat = new THREE.MeshBasicMaterial({ color: 0x4be8ff });
+    const gpuGlowMat = new THREE.MeshBasicMaterial({ color: 0xa584ff });
+
+    // 1. CPU Socket Citadel (-74, 0, +42): Giant IHS + 16 Pulsing Golden Core Skyscrapers!
+    const cpuGroup = new THREE.Group();
+    cpuGroup.position.set(-74, 0, 42);
+    const ihs = new THREE.Mesh(new RoundedBoxGeometry(30, 3.2, 30, 3, 0.5), metalMat);
+    ihs.position.y = 1.6;
+    cpuGroup.add(ihs);
+    for (let ix = 0; ix < 4; ix++) {
+      for (let iz = 0; iz < 4; iz++) {
+        const core = new THREE.Mesh(new RoundedBoxGeometry(4.2, 14, 4.2, 2, 0.3), goldMat);
+        core.position.set((ix - 1.5) * 5.6, 8.5, (iz - 1.5) * 5.6);
+        cpuGroup.add(core);
+        this.cpuTowers.push({ mesh: core, phase: ix * 1.3 + iz * 0.9 });
+      }
+    }
+    // Colossal Copper Heatpipe Viaducts arching across the sky from CPU Citadel to GPU Reactor!
+    for (const zOff of [-3.5, 3.5]) {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-74, 3.5, 42 + zOff),
+        new THREE.Vector3(-52, 15.5, 58 + zOff),
+        new THREE.Vector3(-18, 16.5, 68 + zOff),
+        new THREE.Vector3(12, 4.0, 68 + zOff),
+      ]);
+      const pipe = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 1.05, 12, false), copperMat);
+      horizon.add(pipe);
+    }
+    horizon.add(cpuGroup);
+
+    // 2. DDR5 RAM Monolith Canyon (-108, 0, +10): Twin Skyscraper Memory Sticks!
+    for (const rx of [-104, -116]) {
+      const stick = new THREE.Mesh(new RoundedBoxGeometry(3.4, 24, 54, 2, 0.3), darkSilicon);
+      stick.position.set(rx, 12, 16);
+      const rgbTop = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.6, 53), ramRgbMat);
+      rgbTop.position.set(rx, 24.4, 16);
+      horizon.add(stick, rgbTop);
     }
 
-    g.add(topDisc, underCone, thrusterCore, rimRing, floorOverlay);
-    this.group.add(g);
-    this.stationRings.push({ mesh: floorOverlay, baseColor: col.clone() });
+    // 3. GPU Shader Reactor (+12, 0, +68): Giant Cooling Shroud + Spinning Violet Turbine!
+    const gpuShroud = new THREE.Mesh(new RoundedBoxGeometry(28, 8.5, 22, 3, 0.5), darkSilicon);
+    gpuShroud.position.set(12, 4.25, 68);
+    this.horizonGpuRing = new THREE.Mesh(new THREE.TorusGeometry(7.5, 0.35, 10, 36).rotateX(Math.PI / 2), gpuGlowMat);
+    this.horizonGpuRing.position.set(12, 8.8, 68);
+    horizon.add(gpuShroud, this.horizonGpuRing);
 
-    this.physics.addDiscDeck({ id: `deck_${id}`, x: pos.x, y: pos.y, z: pos.z, radius: r, safe });
-    return g;
+    this.group.add(horizon);
   }
 
-  // Hard-Light Data Bridge between two stations (walks uphill/across space; solidifies when network layer unlocks!)
-  makeHardLightBridge(id, stationA, stationB, colorHex, initiallyOn = false) {
-    const dir = new THREE.Vector3().subVectors(stationB.pos, stationA.pos);
-    const dirXZ = new THREE.Vector3(dir.x, 0, dir.z).normalize();
-    const a = stationA.pos.clone().addScaledVector(dirXZ, stationA.r - 0.45);
-    const b = stationB.pos.clone().addScaledVector(dirXZ, -(stationB.r - 0.45));
+  // Playable District 01: NIC & Network Harbor right on the Motherboard PCB!
+  buildPlayableNicDistrict() {
+    // Main PCB Deck: x in [-30..+30], z in [-30..+24] -> center (0, 0, -3), size 60 x 54
+    const W = 60, D = 54, CZ = -3;
+    this.physics.addBoxDeck({ id: 'pcb_main_board', x: 0, y: 0, z: CZ, w: W, d: D, safe: true });
 
-    const span = new THREE.Vector3().subVectors(b, a);
-    const length = span.length();
-    const width = 3.1;
+    // Rich Multi-Layer Etched Copper PCB Surface Shader
+    const pcbMat = new THREE.ShaderMaterial({
+      uniforms: this.u,
+      vertexShader: 'varying vec2 vP; void main(){ vec4 wp = modelMatrix * vec4(position, 1.); vP = wp.xz; gl_Position = projectionMatrix * viewMatrix * wp; }',
+      fragmentShader: /* glsl */`
+        uniform float uTime, uVictory, uSurge; varying vec2 vP;
+        float boxLine(vec2 p, vec2 a, vec2 b, float w){
+          vec2 pa = p - a, ba = b - a;
+          float h = clamp(dot(pa, ba) / dot(ba, ba), 0., 1.);
+          return smoothstep(w, w * .35, length(pa - ba * h));
+        }
+        void main(){
+          // Deep emerald-teal fiberglass solder mask with subtle weave
+          float weave = sin(vP.x * 18.) * sin(vP.y * 18.) * .006;
+          vec3 col = vec3(.018, .062, .058) + weave;
 
-    const bridgeU = {
-      uTime: this.u.uTime,
-      uActive: { value: initiallyOn ? 1 : 0 },
-      uColor: { value: new THREE.Color(colorHex) },
-      uLen: { value: length },
-    };
-    const mat = new THREE.ShaderMaterial({
-      uniforms: bridgeU,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+          // Fine PCB copper sub-traces (45-degree & orthogonal)
+          vec2 cell = fract(vP * .5) - .5;
+          float fine = smoothstep(.035, .008, min(abs(cell.x), abs(cell.y))) * .22;
+          // Gold-plated Via holes at grid intersections
+          vec2 viaCell = fract(vP * .25 + .125) - .5;
+          float viaD = length(viaCell);
+          float viaGold = smoothstep(.075, .05, viaD) - smoothstep(.04, .02, viaD);
+
+          col += vec3(.04, .20, .17) * fine;
+          col += vec3(.82, .66, .24) * max(0., viaGold) * .65;
+
+          // Major Copper Bus 1: PCIe Speed-Boost Highway (0, +15) -> (0, -26)
+          float mainBus = boxLine(vP, vec2(0., 15.), vec2(0., -26.), 1.35);
+          float busTracks = smoothstep(.18, .04, abs(fract(vP.x * 2.2) - .5));
+          float flow1 = pow(fract(-vP.y * .08 - uTime * 1.4), 10.);
+          col += vec3(.10, .42, .36) * mainBus * busTracks * .65;
+          col += vec3(.28, .96, .84) * mainBus * busTracks * flow1 * .85;
+
+          // Major Copper Bus 2: Branch to U12 LAN Controller (-13.5, -5)
+          float lanBus = boxLine(vP, vec2(0., 2.), vec2(-13.5, -5.), .95);
+          float flow2 = pow(fract((vP.x - vP.y) * .09 + uTime * 1.1), 10.);
+          col += vec3(.10, .35, .52) * lanBus * .7 + vec3(.30, .88, 1.) * lanBus * flow2;
+
+          // Major Copper Bus 3: Branch to M.2 Wi-Fi Radio (+16.5, -10)
+          float wifiBus = boxLine(vP, vec2(0., -4.), vec2(16.5, -10.), .95);
+          col += vec3(.38, .25, .08) * wifiBus * .65 + vec3(1., .74, .28) * wifiBus * flow2 * .8;
+
+          // Surge warning glow near H5007NL (-16..-25) when unfiltered
+          float surgeZone = boxLine(vP, vec2(-7., -19.), vec2(7., -19.), .85) * uSurge;
+          col += vec3(1., .22, .30) * surgeZone * (.45 + .45 * sin(uTime * 10.));
+
+          // Board gold edge trim
+          float edge = smoothstep(2.2, .3, min(30. - abs(vP.x), 27. - abs(vP.y + 3.)));
+          col += vec3(.55, .44, .16) * edge * .22;
+
+          gl_FragColor = vec4(col, 1.);
+        }`,
+    });
+
+    const boardSlab = new THREE.Mesh(new THREE.BoxGeometry(W, 1.4, D), new THREE.MeshStandardMaterial({ color: 0x071a18, roughness: 0.6 }));
+    boardSlab.position.set(0, -0.71, CZ);
+    const boardTop = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2), pcbMat);
+    boardTop.position.set(0, 0.008, CZ);
+    this.group.add(boardSlab, boardTop);
+
+    // Register Copper Speed-Boost Highway along central PCIe/Ethernet bus!
+    this.physics.addSpeedZone({ id: 'speed_pcie_main', ax: 0, az: 15, bx: 0, bz: -17, width: 2.8, y: 0 });
+
+    const darkPkg = new THREE.MeshStandardMaterial({ color: 0x111923, roughness: 0.44, metalness: 0.45 });
+    const aluminum = new THREE.MeshStandardMaterial({ color: 0xc8d6e2, roughness: 0.22, metalness: 0.88 });
+    const goldPin = new THREE.MeshStandardMaterial({ color: 0xf2be42, roughness: 0.25, metalness: 0.90 });
+    const ceramicTan = new THREE.MeshStandardMaterial({ color: 0x8d5b34, roughness: 0.52, metalness: 0.18 });
+    const steelShield = new THREE.MeshStandardMaterial({ color: 0x7a90a4, roughness: 0.28, metalness: 0.86 });
+    const cyanGlow = new THREE.MeshBasicMaterial({ color: 0x4be8ff });
+    const mintGlow = new THREE.MeshBasicMaterial({ color: 0x58eec6 });
+    const amberGlow = new THREE.MeshBasicMaterial({ color: 0xffb84d });
+
+    // ------------------------------------------------------------------
+    // SUB-AREA A: Giant PCIe x1 Gold-Finger Connector Slot (behind spawn at z = +22.4) & SMD Capacitor Alley!
+    const pcieHousing = new THREE.Mesh(new RoundedBoxGeometry(18, 2.5, 2.2, 2, 0.15), darkPkg);
+    pcieHousing.position.set(0, 1.25, 22.4);
+    this.group.add(pcieHousing);
+    this.physics.addBoxObstacle({ id: 'obs_pcie_slot', x: 0, y: 0, z: 22.4, w: 18, d: 2.2, height: 2.6 });
+    for (let i = -7; i <= 7; i++) {
+      if (i === -3) continue; // authentic PCIe key notch!
+      const pin = new THREE.Mesh(new THREE.BoxGeometry(0.48, 1.8, 2.34), goldPin);
+      pin.position.set(i * 1.05, 1.1, 22.4);
+      this.group.add(pin);
+    }
+
+    // Architectural Electrolytic Capacitors (silver cylinders) & 1R0 Ferrite Inductors lining the PCB!
+    const capCoords = [[-9.5, 13], [-9.5, 9.2], [9.5, 13], [9.5, 9.2], [-22, -16], [-22, -20], [22, 6], [22, 2]];
+    capCoords.forEach(([cx, cz], idx) => {
+      const cap = new THREE.Group();
+      cap.position.set(cx, 0, cz);
+      const base = new THREE.Mesh(new RoundedBoxGeometry(2.3, 0.35, 2.3, 2, 0.08), darkPkg);
+      base.position.y = 0.175;
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 1.02, 2.35, 22), aluminum);
+      body.position.y = 1.45;
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(1.03, 1.03, 2.1, 22, 1, true, 0, 0.9), darkPkg);
+      stripe.position.y = 1.45;
+      cap.add(base, body, stripe);
+      this.group.add(cap);
+      this.physics.addCylinderObstacle({ id: `obs_cap_${idx}`, x: cx, y: 0, z: cz, radius: 1.12, height: 2.7 });
+    });
+
+    // Stepped SMD Ceramic Capacitors forming natural stairs up to U12 LAN IC Rooftop (on south side of U12)
+    const stairSteps = [
+      { x: -13.5, z: 4.8, y: 0.75, w: 3.6, d: 2.0 },
+      { x: -13.5, z: 2.9, y: 1.55, w: 3.6, d: 2.0 },
+      { x: -13.5, z: 1.1, y: 2.38, w: 3.6, d: 2.0 },
+    ];
+    stairSteps.forEach((st, idx) => {
+      const smd = new THREE.Mesh(new RoundedBoxGeometry(st.w, st.y, st.d, 2, 0.08), ceramicTan);
+      smd.position.set(st.x, st.y * 0.5, st.z);
+      const endL = new THREE.Mesh(new THREE.BoxGeometry(0.42, st.y + 0.02, st.d + 0.04), aluminum);
+      endL.position.set(st.x - st.w * 0.5 + 0.2, st.y * 0.5, st.z);
+      const endR = endL.clone();
+      endR.position.x = st.x + st.w * 0.5 - 0.2;
+      this.group.add(smd, endL, endR);
+      this.physics.addBoxDeck({ id: `stair_lan_${idx}`, x: st.x, y: st.y, z: st.z, w: st.w, d: st.d, safe: false });
+    });
+
+    // ------------------------------------------------------------------
+    // SUB-AREA B: U12 LAN Controller IC Building (-13.5, y=3.2, -5) with 64 Gull-Wing Pins & Spinning Fan Updraft!
+    const lanX = -13.5, lanZ = -5.0, lanH = 3.2, lanW = 10.6;
+    const lanBody = new THREE.Mesh(new RoundedBoxGeometry(lanW, lanH, lanW, 3, 0.22), darkPkg);
+    lanBody.position.set(lanX, lanH * 0.5, lanZ);
+    const lanDieRing = new THREE.Mesh(new THREE.RingGeometry(2.6, 2.85, 32).rotateX(-Math.PI / 2), cyanGlow);
+    lanDieRing.position.set(lanX, lanH + 0.02, lanZ);
+    this.group.add(lanBody, lanDieRing);
+    this.physics.addBoxDeck({ id: 'deck_lan_ic', x: lanX, y: lanH, z: lanZ, w: lanW, d: lanW, safe: true, solidSides: true, baseY: 0 });
+
+    // 64 Metallic Gull-Wing IC Pins around all 4 sides!
+    for (let side = 0; side < 4; side++) {
+      for (let p = 0; p < 14; p++) {
+        const offset = (p - 6.5) * 0.66;
+        const pin = new THREE.Mesh(new THREE.BoxGeometry(side < 2 ? 0.26 : 0.85, 0.95, side < 2 ? 0.85 : 0.26), aluminum);
+        const px = side < 2 ? lanX + offset : lanX + (side === 2 ? -1 : 1) * (lanW * 0.5 + 0.35);
+        const pz = side < 2 ? lanZ + (side === 0 ? -1 : 1) * (lanW * 0.5 + 0.35) : lanZ + offset;
+        pin.position.set(px, 0.48, pz);
+        this.group.add(pin);
+      }
+    }
+
+    // Two Port Status Pillars on U12 LAN IC Rooftop (collision indicator!)
+    for (const [sx, mat] of [[-2.8, cyanGlow], [2.8, amberGlow]]) {
+      const pil = new THREE.Mesh(new RoundedBoxGeometry(0.8, 1.5, 0.8, 2, 0.08), darkPkg);
+      pil.position.set(lanX + sx, lanH + 0.75, lanZ + 2.2);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), mat.clone());
+      bulb.position.set(lanX + sx, lanH + 1.65, lanZ + 2.2);
+      if (sx > 0) this.auxBeaconMat = bulb.material;
+      this.group.add(pil, bulb);
+    }
+
+    // Kinetic Spinning PCB Cooling Fan Vortex (Updraft Vent at x: -5.8, z: -4.8) — lifts astronaut onto U12 Rooftop!
+    const fanX = -5.8, fanZ = -4.8;
+    const fanFrame = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.25, 0.45, 24), darkPkg);
+    fanFrame.position.set(fanX, 0.225, fanZ);
+    this.updraftBlades = new THREE.Group();
+    this.updraftBlades.position.set(fanX, 0.36, fanZ);
+    for (let b = 0; b < 7; b++) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.06, 0.38), aluminum);
+      blade.rotation.y = (b / 7) * Math.PI * 2;
+      blade.rotation.x = 0.35;
+      this.updraftBlades.add(blade);
+    }
+    this.updraftColumn = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 1.95, 5.8, 20, 1, true), new THREE.ShaderMaterial({
+      uniforms: this.u, transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: /* glsl */`
-        uniform float uTime, uActive, uLen; uniform vec3 uColor; varying vec2 vUv;
+        uniform float uTime; varying vec2 vUv;
         void main(){
-          float edge = smoothstep(0., .12, min(vUv.x, 1. - vUv.x));
-          float rail = smoothstep(.11, .0, min(vUv.x, 1. - vUv.x));
-          float flow = fract(vUv.y * (uLen * .35) - uTime * 1.35);
-          float chevron = smoothstep(.18, .0, abs(flow - .5) - abs(vUv.x - .5) * .35);
-          float grid = step(.92, fract(vUv.y * uLen * .8)) + step(.90, fract(vUv.x * 6.));
-          if (uActive > .5) {
-            float alpha = (.22 + grid * .14 + chevron * .45 + rail * .75) * edge + rail * .55;
-            gl_FragColor = vec4(uColor * alpha, clamp(alpha, 0., .95));
-          } else {
-            // Offline ghost projection: dashed warning outline so player knows a bridge belongs here
-            float dash = step(.55, fract(vUv.y * uLen * .45 - uTime * .4));
-            float ghost = rail * dash * .38;
-            gl_FragColor = vec4(vec3(1., .28, .36) * ghost, ghost);
-          }
+          float swirl = .5 + .5 * sin(vUv.x * 18.85 + vUv.y * 8. - uTime * 7.);
+          float fade = (1. - vUv.y) * smoothstep(0., .15, vUv.y);
+          gl_FragColor = vec4(vec3(.28, .92, 1.) * swirl * fade * .42, swirl * fade * .38);
         }`,
+    }));
+    this.updraftColumn.position.set(fanX, 3.1, fanZ);
+    this.group.add(fanFrame, this.updraftBlades, this.updraftColumn);
+    this.physics.addUpdraft({ id: 'fan_updraft_lan', x: fanX, y: 0, z: fanZ, radius: 2.05, height: 6.2 });
+
+    // ------------------------------------------------------------------
+    // SUB-AREA C: Moving DMA Bus Shuttle + Elevated M.2 Wi-Fi Radio Card (+16.5, y=2.2, -10) & 25MHz Quartz!
+    this.dmaShuttlePhys = this.physics.addMovingDeck({
+      id: 'shuttle_dma_wifi',
+      ax: 4.2, ay: 0.45, az: -9.5,
+      bx: 9.8, by: 2.15, bz: -9.5,
+      w: 3.6, d: 3.6, speed: 0.55,
     });
+    this.dmaShuttleMesh = new THREE.Group();
+    const shPad = new THREE.Mesh(new RoundedBoxGeometry(3.6, 0.36, 3.6, 2, 0.08), steelShield);
+    shPad.position.y = -0.18;
+    const shRim = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.5, 6).rotateX(-Math.PI / 2), amberGlow);
+    shRim.position.y = 0.02;
+    this.dmaShuttleMesh.add(shPad, shRim);
+    this.group.add(this.dmaShuttleMesh);
 
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2), mat);
-    const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
-    mesh.position.copy(mid);
-    mesh.position.y += 0.025;
-    mesh.lookAt(b.x, b.y + 0.025, b.z);
-    this.group.add(mesh);
+    // M.2 Wi-Fi Daughterboard Platform (+16.5, y=2.2, -10)
+    const wfX = 16.5, wfY = 2.2, wfZ = -10.0;
+    const wifiPcb = new THREE.Mesh(new RoundedBoxGeometry(10.8, 0.45, 11.4, 2, 0.12), new THREE.MeshStandardMaterial({ color: 0x0d382c, roughness: 0.45 }));
+    wifiPcb.position.set(wfX, wfY - 0.225, wfZ);
+    const wifiStandoff1 = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.8, wfY, 12), steelShield);
+    wifiStandoff1.position.set(wfX - 4, wfY * 0.5, wfZ - 4);
+    const wifiStandoff2 = wifiStandoff1.clone();
+    wifiStandoff2.position.set(wfX + 4, wfY * 0.5, wfZ + 4);
+    // Vibrating 25.000 MHz Quartz Crystal Oscillator + Twin Gold Coax Antenna Towers
+    this.quartzCrystal = new THREE.Mesh(new RoundedBoxGeometry(1.5, 0.9, 2.6, 3, 0.2), steelShield);
+    this.quartzCrystal.position.set(wfX + 2.4, wfY + 0.45, wfZ + 2.2);
+    this.quartzWave = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.4, 32).rotateX(-Math.PI / 2), mintGlow);
+    this.quartzWave.position.set(wfX + 2.4, wfY + 0.04, wfZ + 2.2);
+    for (const azOff of [-2.4, 0.6]) {
+      const coax = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 4.2, 14), goldPin);
+      coax.position.set(wfX + 3.6, wfY + 2.1, wfZ + azOff);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.35, 12, 12), cyanGlow);
+      tip.position.set(wfX + 3.6, wfY + 4.3, wfZ + azOff);
+      this.group.add(coax, tip);
+    }
+    this.group.add(wifiPcb, wifiStandoff1, wifiStandoff2, this.quartzCrystal, this.quartzWave);
+    this.physics.addBoxDeck({ id: 'deck_wifi_m2', x: wfX, y: wfY, z: wfZ, w: 10.8, d: 11.4, safe: true, solidSides: true, baseY: 0 });
 
-    // Futuristic Bridge Portal Archways at both ends of the Hard-Light Bridge!
-    const archMat = new THREE.MeshStandardMaterial({ color: 0x13263a, roughness: 0.4, metalness: 0.7 });
-    const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(colorHex) });
-    for (const endPos of [a, b]) {
-      const gate = new THREE.Group();
-      gate.position.copy(endPos);
-      gate.lookAt(b.x, endPos.y, b.z);
-      for (const sx of [-1.7, 1.7]) {
-        const pil = new THREE.Mesh(new RoundedBoxGeometry(0.26, 2.3, 0.26, 2, 0.04), archMat);
-        pil.position.set(sx, 1.15, 0);
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.9, 0.30), glowMat);
-        strip.position.set(sx, 1.15, 0);
-        gate.add(pil, strip);
-      }
-      const crossBar = new THREE.Mesh(new RoundedBoxGeometry(3.7, 0.20, 0.24, 2, 0.04), archMat);
-      crossBar.position.set(0, 2.32, 0);
-      gate.add(crossBar);
-      this.group.add(gate);
+    // ------------------------------------------------------------------
+    // SUB-AREA D: H5007NL Magnetics Transformer & Dynamic High-Voltage Surge Bus (z = -19) + Colossal RJ-45 Harbor (z = -28)!
+    const magBox = new THREE.Mesh(new RoundedBoxGeometry(4.8, 2.4, 3.0, 2, 0.14), darkPkg);
+    magBox.position.set(-7.6, 1.2, -19.5);
+    this.surgeSwitchBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.45, 14, 12), new THREE.MeshBasicMaterial({ color: 0xff4b5c }));
+    this.surgeSwitchBeacon.position.set(-5.0, 1.45, -19.5);
+    const swPed = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.5, 1.2, 12), steelShield);
+    swPed.position.set(-5.0, 0.6, -19.5);
+    this.group.add(magBox, swPed, this.surgeSwitchBeacon);
+    this.physics.addBoxObstacle({ id: 'obs_h5007nl', x: -7.6, y: 0, z: -19.5, w: 4.8, d: 3.0, height: 2.5 });
+
+    // Physical Field Action Switch [E] right on the board (flips H5007NL surge isolation immediately without a menu!)
+    this.physics.addInteractable({
+      id: 'switch_h5007nl',
+      kind: 'field_switch',
+      data: 'surge_filter',
+      x: -5.0, y: 1.0, z: -19.5,
+      radius: 3.0,
+      label: { ka: 'H5007NL ტრანსფორმატორი: ძაბვის ფილტრის ჩართვა', en: 'H5007NL Magnetics: Engage Surge Isolation' },
+    });
+    this.waypointPos.set('switch_h5007nl', new THREE.Vector3(-5.0, 2.5, -19.5));
+
+    // 3 Moving High-Voltage Red Surge Orbs racing across z = -19 until H5007NL is switched ON!
+    for (let i = 0; i < 3; i++) {
+      const physHz = this.physics.addSurgeHazard({
+        id: `surge_${i}`,
+        ax: -4.2, y: 0.75, az: -19.0,
+        bx: 7.5, bz: -19.0,
+        radius: 0.95, speed: 0.58, phase: i / 3, active: true,
+      });
+      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 1), new THREE.MeshBasicMaterial({ color: 0xff3b52 }));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.06, 8, 24).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff8a5c }));
+      orb.add(ring);
+      this.group.add(orb);
+      this.surgeOrbs.push({ mesh: orb, hz: physHz });
     }
 
-    this.physics.addBridge({
-      id: `bridge_${id}`,
-      ax: a.x, ay: a.y, az: a.z,
-      bx: b.x, by: b.y, bz: b.z,
-      width,
-      enabled: initiallyOn,
-    });
-    this.bridgeMeshes.set(id, { mesh, u: bridgeU, physId: `bridge_${id}`, a, b });
+    // Colossal Shielded RJ-45 Ethernet Port Archway at the northern cliff of the Motherboard (0, 0, -28.5)!
+    const rjGroup = new THREE.Group();
+    rjGroup.position.set(0, 0, -28.5);
+    const rjLeft = new THREE.Mesh(new RoundedBoxGeometry(2.2, 5.2, 3.6, 2, 0.12), steelShield);
+    rjLeft.position.set(-3.9, 2.6, 0);
+    const rjRight = rjLeft.clone();
+    rjRight.position.x = 3.9;
+    const rjRoof = new THREE.Mesh(new RoundedBoxGeometry(10.0, 1.3, 3.8, 2, 0.12), steelShield);
+    rjRoof.position.set(0, 5.6, 0);
+    this.rjLedLink = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.75, 3.9), new THREE.MeshBasicMaterial({ color: 0xff4b5c }));
+    this.rjLedLink.position.set(-3.6, 5.6, 0);
+    this.rjLedAct = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.75, 3.9), amberGlow);
+    this.rjLedAct.position.set(3.6, 5.6, 0);
+    // 8 Gold RJ-45 Contact Spring Pins hanging from inside the archway roof!
+    for (let p = 0; p < 8; p++) {
+      const gPin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.1, 2.4), goldPin);
+      gPin.position.set((p - 3.5) * 0.62, 4.65, 0);
+      gPin.rotation.x = 0.25;
+      rjGroup.add(gPin);
+    }
+    rjGroup.add(rjLeft, rjRight, rjRoof, this.rjLedLink, this.rjLedAct);
+    this.group.add(rjGroup);
+    this.physics.addBoxObstacle({ id: 'obs_rj_l', x: -3.9, y: 0, z: -28.5, w: 2.2, d: 3.6, height: 5.4 });
+    this.physics.addBoxObstacle({ id: 'obs_rj_r', x: 3.9, y: 0, z: -28.5, w: 2.2, d: 3.6, height: 5.4 });
+
+    // Locked District Perimeter Gates on West Edge (teasing CPU Sector & RAM Canyon on the Mega-Board!)
+    for (const [gz, label] of [[6, 'CPU Sector Gate'], [-14, 'RAM Canyon Gate']]) {
+      const gateFrame = new THREE.Mesh(new RoundedBoxGeometry(0.6, 3.6, 6.4, 2, 0.08), steelShield);
+      gateFrame.position.set(-29.6, 1.8, gz);
+      const laser = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 2.8).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({
+        color: 0xff8a5c, transparent: true, opacity: 0.22, side: THREE.DoubleSide,
+      }));
+      laser.position.set(-29.5, 1.6, gz);
+      this.group.add(gateFrame, laser);
+      this.physics.addBoxObstacle({ id: `obs_gate_${gz}`, x: -29.6, y: 0, z: gz, w: 0.8, d: 6.4, height: 3.8 });
+    }
+
+    // Player spawns at PCIe Bus Terminal facing North (-Z) across the rich Motherboard District!
+    this.physics.setSpawn(0, 0.2, 13.5, Math.PI);
   }
 
-  buildStationsAndBridges() {
-    for (const st of Object.values(STATIONS)) {
-      const g = this.makeOrbitalPlatform(st);
-      this.decorateStation(st.id, g, st);
+  // Off-Board Cosmic Network Nodes floating in space beyond the RJ-45 Harbor Cliff!
+  buildOffBoardNetworkNodes() {
+    for (const id of ['router', 'dns', 'relay', 'sanctum']) {
+      const st = STATIONS[id];
+      const g = this.makeCosmicNodePlatform(st);
+      this.decorateCosmicNode(id, g, st);
     }
 
-    // Secret Lower Jetpack Asteroid Vault near Transit Relay Belt (safe: false + Golden Plasma Launch Jump-Pad back to Relay!)
-    const secretPos = new THREE.Vector3(20.5, -1.6, -54.0);
+    // Secret Lower Jetpack Vault near Transit Relay Node + Golden Plasma Jump-Pad!
+    const secretPos = new THREE.Vector3(20.5, -1.2, -66.0);
     const sg = new THREE.Group();
     sg.position.copy(secretPos);
-    const secretMat = new THREE.MeshStandardMaterial({ color: 0x1a1530, roughness: 0.4, metalness: 0.7 });
-    const deck = new THREE.Mesh(new RoundedBoxGeometry(6.2, 0.6, 6.2, 3, 0.14), secretMat);
+    const deck = new THREE.Mesh(new RoundedBoxGeometry(6.2, 0.6, 6.2, 3, 0.14), new THREE.MeshStandardMaterial({ color: 0x1a1530, roughness: 0.4, metalness: 0.7 }));
     deck.position.y = -0.3;
     const goldRim = new THREE.Mesh(new THREE.RingGeometry(2.5, 2.8, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.DoubleSide }));
     goldRim.position.y = 0.02;
 
-    // Golden Plasma Jump-Pad on the western edge of Secret Vault -> launches astronaut directly back onto Transit Relay Belt!
-    const padX = secretPos.x - 1.7, padZ = secretPos.z - 0.8;
     const padGroup = new THREE.Group();
     padGroup.position.set(-1.7, 0.03, -0.8);
     const padRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 10, 28).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x58eec6 }));
@@ -306,86 +537,61 @@ export class SectorBuilder {
     padGroup.add(padRing, padBeam);
     sg.add(deck, goldRim, padGroup);
     this.group.add(sg);
-
     this.physics.addBoxDeck({ id: 'deck_secret_vault', x: secretPos.x, y: secretPos.y, z: secretPos.z, w: 6.2, d: 6.2, safe: false });
-    this.physics.addJumpPad({
-      id: 'jp_secret_to_relay',
-      x: padX, y: secretPos.y, z: padZ,
-      radius: 1.35,
-      vx: -7.6, vy: 16.4, vz: -2.3,
-    });
+    this.physics.addJumpPad({ id: 'jp_secret_to_relay', x: secretPos.x - 1.7, y: secretPos.y, z: secretPos.z - 0.8, radius: 1.35, vx: -7.6, vy: 16.4, vz: -2.3 });
 
-    // Ambient Cosmic Asteroid Belt around the sector for spatial depth!
-    this.asteroids = [];
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x1a2838, roughness: 0.78, metalness: 0.25 });
-    const crystalMat = new THREE.MeshBasicMaterial({ color: 0x38bfe0 });
-    for (let i = 0; i < 48; i++) {
-      const ang = (i / 48) * Math.PI * 2 + (i % 5) * 0.2;
-      const dist = 28 + (i * 17) % 44;
-      const cz = -40 + Math.sin(ang) * dist;
-      const cx = Math.cos(ang) * dist;
-      const cy = -8 + ((i * 13) % 24);
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.6 + (i % 4) * 0.45, 0), rockMat);
-      rock.position.set(cx, cy, cz);
-      rock.rotation.set(i * 0.7, i * 1.1, 0);
-      if (i % 3 === 0) {
-        const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), crystalMat);
-        shard.position.set(0.45, 0.35, 0);
-        rock.add(shard);
-      }
-      this.group.add(rock);
-      this.asteroids.push(rock);
-    }
-
-    // 5 Hard-Light Bridges
-    this.makeHardLightBridge('origin_switch', STATIONS.origin, STATIONS.switch, '#4be8ff', true);
-    this.makeHardLightBridge('switch_router', STATIONS.switch, STATIONS.router, '#58eec6', false);
+    // Bridges from RJ-45 Harbor Cliff (0, 0, -29.6) -> Cosmic Network Nodes!
+    const rjExit = { pos: new THREE.Vector3(0, 0, -29.2), r: 0.8 };
+    this.makeHardLightBridge('rj45_router', rjExit, STATIONS.router, '#58eec6', false);
     this.makeHardLightBridge('router_dns', STATIONS.router, STATIONS.dns, '#70b5ff', false);
     this.makeHardLightBridge('router_relay', STATIONS.router, STATIONS.relay, '#ffb84d', false);
     this.makeHardLightBridge('relay_sanctum', STATIONS.relay, STATIONS.sanctum, '#c68bff', false);
-
-    // Player spawn on Origin Habitat
-    this.physics.setSpawn(0, 0.2, 3.8, Math.PI);
   }
 
-  decorateStation(id, g, st) {
+  makeCosmicNodePlatform({ id, pos, r, color }) {
+    const g = new THREE.Group();
+    g.position.copy(pos);
+    const col = new THREE.Color(color);
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x0b1726, roughness: 0.54, metalness: 0.5 });
+    const underMat = new THREE.MeshStandardMaterial({ color: 0x07101a, roughness: 0.6, metalness: 0.65 });
+    const rimMat = new THREE.MeshBasicMaterial({ color: col });
+
+    const topDisc = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.94, 0.55, 36), deckMat);
+    topDisc.position.y = -0.275;
+    const underCone = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.72, r * 0.22, 2.4, 24), underMat);
+    underCone.position.y = -1.7;
+    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(r - 0.12, 0.075, 10, 48).rotateX(Math.PI / 2), rimMat);
+    rimRing.position.y = 0.02;
+
+    const hexFloor = new THREE.Mesh(new THREE.CircleGeometry(r - 0.2, 42).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      uniforms: { uTime: this.u.uTime, uColor: { value: col }, uRad: { value: r } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: /* glsl */`
+        uniform float uTime, uRad; uniform vec3 uColor; varying vec2 vP;
+        void main(){
+          float d = length(vP);
+          float rings = smoothstep(.05, .0, abs(fract(d * .5) - .5) - .45);
+          float pulse = exp(-pow(d - mod(uTime * 3.4, uRad), 2.) * 1.8) * .38;
+          float a = rings * .25 + pulse * .45;
+          gl_FragColor = vec4(uColor * a, a);
+        }`,
+    }));
+    hexFloor.position.y = 0.015;
+    g.add(topDisc, underCone, rimRing, hexFloor);
+    this.group.add(g);
+    this.physics.addDiscDeck({ id: `deck_${id}`, x: pos.x, y: pos.y, z: pos.z, radius: r, safe: true });
+    return g;
+  }
+
+  decorateCosmicNode(id, g, st) {
     const dark = new THREE.MeshStandardMaterial({ color: 0x16293d, roughness: 0.4, metalness: 0.68 });
     const cyan = new THREE.MeshBasicMaterial({ color: 0x4be8ff });
     const amber = new THREE.MeshBasicMaterial({ color: 0xffb84d });
     const mint = new THREE.MeshBasicMaterial({ color: 0x58eec6 });
     const violet = new THREE.MeshBasicMaterial({ color: 0xc68bff });
 
-    if (id === 'origin') {
-      // Motherboard Ark Telemetry Reactor Spire (pulses with Simulation / Live PC Pulse telemetry!)
-      const ark = new THREE.Group();
-      ark.position.set(-4.2, 0, 2.2);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.15, 1.2, 16), dark);
-      base.position.y = 0.6;
-      this.arkCoreMat = new THREE.MeshBasicMaterial({ color: 0x4be8ff });
-      this.arkCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 1), this.arkCoreMat);
-      this.arkCore.position.y = 2.15;
-      this.arkRing = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.05, 10, 32), cyan);
-      this.arkRing.position.y = 2.15;
-      ark.add(base, this.arkCore, this.arkRing);
-      g.add(ark);
-      this.physics.addCylinderObstacle({ id: 'obs_ark', x: st.pos.x - 4.2, y: st.pos.y, z: st.pos.z + 2.2, radius: 1.2, height: 3.5 });
-    } else if (id === 'switch') {
-      // Rotating L2 Switch Gyro-Rings + Two Aux Dock Terminals (Port 1 & Port 2)
-      this.switchGyro = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.07, 10, 36), mint);
-      this.switchGyro.position.set(0, 3.3, 0);
-      g.add(this.switchGyro);
-
-      for (const [sx, mat] of [[-3.4, cyan], [3.4, amber]]) {
-        const pillar = new THREE.Mesh(new RoundedBoxGeometry(0.9, 1.9, 0.9, 3, 0.1), dark);
-        pillar.position.set(sx, 0.95, 1.6);
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), mat);
-        cap.position.set(sx, 2.08, 1.6);
-        g.add(pillar, cap);
-        if (sx > 0) this.auxBeaconMat = cap.material.clone(), cap.material = this.auxBeaconMat;
-        this.physics.addCylinderObstacle({ id: `obs_sw_${sx}`, x: st.pos.x + sx, y: st.pos.y, z: st.pos.z + 1.6, radius: 0.65, height: 2.3 });
-      }
-    } else if (id === 'router') {
-      // Towering 4-Antenna Gateway Router Spire in center-back
+    if (id === 'router') {
       const spire = new THREE.Group();
       spire.position.set(0, 0, -1.8);
       const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.4, 4.4, 8), dark);
@@ -398,14 +604,11 @@ export class SectorBuilder {
         const a = (i * Math.PI) / 2 + Math.PI / 4;
         const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 2.4, 8), dark);
         ant.position.set(Math.cos(a) * 1.15, 3.8, Math.sin(a) * 1.15);
-        ant.rotation.z = -Math.cos(a) * 0.25;
-        ant.rotation.x = Math.sin(a) * 0.25;
         spire.add(ant);
       }
       g.add(spire);
       this.physics.addCylinderObstacle({ id: 'obs_router_spire', x: st.pos.x, y: st.pos.y, z: st.pos.z - 1.8, radius: 1.5, height: 5.5 });
     } else if (id === 'dns') {
-      // Giant Rotating Laser Telescope Dish + Stellar Laser Beam!
       this.dnsMount = new THREE.Group();
       this.dnsMount.position.set(-1.6, 1.4, -1.5);
       const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.1, 1.5, 14), dark);
@@ -414,31 +617,28 @@ export class SectorBuilder {
         color: 0x1c3a56, roughness: 0.3, metalness: 0.75, side: THREE.DoubleSide,
       }));
       dish.rotation.x = Math.PI / 2;
-      const emitter = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 12), cyan);
-      emitter.position.z = 0.65;
-      const laserGeo = new THREE.CylinderGeometry(0.07, 0.14, 34, 10);
-      laserGeo.translate(0, 17, 0);
+      const laserGeo = new THREE.CylinderGeometry(0.07, 0.14, 36, 10);
+      laserGeo.translate(0, 18, 0);
       laserGeo.rotateX(Math.PI / 2);
       this.dnsLaser = new THREE.Mesh(laserGeo, new THREE.MeshBasicMaterial({
         color: 0x4be8ff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false,
       }));
-      this.dnsMount.add(dish, emitter, this.dnsLaser);
+      this.dnsMount.add(dish, this.dnsLaser);
       g.add(ped, this.dnsMount);
       this.physics.addCylinderObstacle({ id: 'obs_dns_ped', x: st.pos.x - 1.6, y: st.pos.y, z: st.pos.z - 1.5, radius: 1.25, height: 3.4 });
     } else if (id === 'relay') {
-      // 3 Floating Sub-Satellite Relay Pods (Alpha, Beta, Gamma) orbiting around the Transit Belt!
       this.relayPodMeshes = {};
       for (const [rk, rpos] of Object.entries(RELAY_PODS)) {
         const pod = new THREE.Group();
         pod.position.copy(rpos);
-        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), dark);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.06, 8, 28), rk === 'gamma' ? mint : amber);
-        pod.add(core, ring);
+        pod.add(
+          new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), dark),
+          new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.06, 8, 28), rk === 'gamma' ? mint : amber),
+        );
         this.group.add(pod);
         this.relayPodMeshes[rk] = pod;
       }
     } else if (id === 'sanctum') {
-      // Server Sanctum Crystal Monoliths + World 2 Warp Gate Portal!
       for (const sx of [-4.2, 4.2]) {
         const mono = new THREE.Mesh(new RoundedBoxGeometry(1.1, 4.8, 1.1, 3, 0.12), dark);
         mono.position.set(sx, 2.4, -1.6);
@@ -447,49 +647,75 @@ export class SectorBuilder {
         g.add(mono, strip);
         this.physics.addCylinderObstacle({ id: `obs_sanc_${sx}`, x: st.pos.x + sx, y: st.pos.y, z: st.pos.z - 1.6, radius: 0.85, height: 5.0 });
       }
-
-      // Warp Gate Portal at the northern crest of Server Sanctum (leads to World 2: CPU Dyson Core)
       const gate = new THREE.Group();
       gate.position.set(0, 2.6, -6.2);
-      const outerTorus = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.16, 12, 42), dark);
-      const innerTorus = new THREE.Mesh(new THREE.TorusGeometry(2.08, 0.06, 10, 42), violet);
-      this.portalDiscMat = new THREE.ShaderMaterial({
-        uniforms: { uTime: this.u.uTime, uOn: this.u.uVictory },
-        transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv - .5; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-        fragmentShader: /* glsl */`
-          uniform float uTime, uOn; varying vec2 vUv;
-          void main(){
-            float r = length(vUv) * 2., a = atan(vUv.y, vUv.x);
-            if (r > 1.) discard;
-            float swirl = .5 + .5 * sin(a * 5. - r * 9. + uTime * 3.5);
-            vec3 col = mix(vec3(.24, .12, .45), vec3(.35, .95, 1.), swirl);
-            float alpha = (1. - r * .75) * (.18 + .65 * uOn) * (.55 + .45 * swirl);
-            gl_FragColor = vec4(col * alpha, alpha);
-          }`,
-      });
-      const portalDisc = new THREE.Mesh(new THREE.CircleGeometry(2.05, 36), this.portalDiscMat);
-      gate.add(outerTorus, innerTorus, portalDisc);
+      gate.add(
+        new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.16, 12, 42), dark),
+        new THREE.Mesh(new THREE.TorusGeometry(2.08, 0.06, 10, 42), cyan),
+      );
       g.add(gate);
-
       this.physics.addInteractable({
         id: 'warp_portal_cpu',
         kind: 'portal',
         x: st.pos.x, y: st.pos.y + 1.2, z: st.pos.z - 5.4,
         radius: 3.1,
-        label: { ka: 'ვარპ-კარიბჭე: CPU Dyson Core', en: 'Warp Gate: CPU Dyson Core' },
+        label: { ka: 'შემდეგი უბანი პლატაზე: CPU Socket Citadel', en: 'Next Motherboard District: CPU Socket Citadel' },
       });
     }
   }
 
+  makeHardLightBridge(id, stationA, stationB, colorHex, initiallyOn = false) {
+    const dir = new THREE.Vector3().subVectors(stationB.pos, stationA.pos);
+    const dirXZ = new THREE.Vector3(dir.x, 0, dir.z).normalize();
+    const a = stationA.pos.clone().addScaledVector(dirXZ, stationA.r - 0.35);
+    const b = stationB.pos.clone().addScaledVector(dirXZ, -(stationB.r - 0.35));
+    const span = new THREE.Vector3().subVectors(b, a);
+    const length = span.length();
+    const width = 3.2;
+
+    const bridgeU = {
+      uTime: this.u.uTime,
+      uActive: { value: initiallyOn ? 1 : 0 },
+      uColor: { value: new THREE.Color(colorHex) },
+      uLen: { value: length },
+    };
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      uniforms: bridgeU, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: /* glsl */`
+        uniform float uTime, uActive, uLen; uniform vec3 uColor; varying vec2 vUv;
+        void main(){
+          float edge = smoothstep(0., .12, min(vUv.x, 1. - vUv.x));
+          float rail = smoothstep(.11, .0, min(vUv.x, 1. - vUv.x));
+          float flow = fract(vUv.y * (uLen * .35) - uTime * 1.4);
+          float chevron = smoothstep(.18, .0, abs(flow - .5) - abs(vUv.x - .5) * .35);
+          if (uActive > .5) {
+            float alpha = (.24 + chevron * .46 + rail * .75) * edge + rail * .55;
+            gl_FragColor = vec4(uColor * alpha, clamp(alpha, 0., .95));
+          } else {
+            float dash = step(.55, fract(vUv.y * uLen * .45 - uTime * .4));
+            float ghost = rail * dash * .40;
+            gl_FragColor = vec4(vec3(1., .28, .36) * ghost, ghost);
+          }
+        }`,
+    }));
+    const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5);
+    mesh.position.copy(mid);
+    mesh.position.y += 0.03;
+    mesh.lookAt(b.x, b.y + 0.03, b.z);
+    this.group.add(mesh);
+
+    this.physics.addBridge({
+      id: `bridge_${id}`, ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, width, enabled: initiallyOn,
+    });
+    this.bridgeMeshes.set(id, { mesh, u: bridgeU, physId: `bridge_${id}` });
+  }
+
   buildNpcsAndConsoles() {
-    // Helper: Cute hovering Droid NPC
-    const placeNpc = (npcId, station, offsetX, offsetZ) => {
+    const placeNpc = (npcId, pos) => {
       const def = NPCS[npcId];
-      const pos = new THREE.Vector3(station.pos.x + offsetX, station.pos.y, station.pos.z + offsetZ);
       const g = new THREE.Group();
       g.position.copy(pos);
-
       const shellMat = new THREE.MeshStandardMaterial({ color: 0xdbeaf7, roughness: 0.3, metalness: 0.4 });
       const darkMat = new THREE.MeshStandardMaterial({ color: 0x102030, roughness: 0.4, metalness: 0.7 });
       const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(def.color) });
@@ -509,28 +735,20 @@ export class SectorBuilder {
 
       this.npcMeshes.push({ group: g, baseY: pos.y, halo, phase: Math.random() * 6.28 });
       this.physics.addInteractable({
-        id: `npc_${npcId}`,
-        kind: 'npc',
-        data: npcId,
-        x: pos.x, y: pos.y + 1.1, z: pos.z,
-        radius: 2.9,
-        label: def.name,
+        id: `npc_${npcId}`, kind: 'npc', data: npcId,
+        x: pos.x, y: pos.y + 1.1, z: pos.z, radius: 3.1, label: def.name,
       });
-      this.waypointPos.set(`npc_${npcId}`, pos.clone().add(new THREE.Vector3(0, 2.3, 0)));
     };
 
-    placeNpc('aria', STATIONS.origin, 2.5, -1.6);
-    placeNpc('hop', STATIONS.router, -2.9, 1.5);
-    placeNpc('echo', STATIONS.sanctum, -2.6, 1.8);
+    placeNpc('aria', new THREE.Vector3(2.8, 0, 12.2));
+    placeNpc('hop', new THREE.Vector3(-2.8, STATIONS.router.pos.y, STATIONS.router.pos.z + 1.5));
+    placeNpc('echo', new THREE.Vector3(-2.6, STATIONS.sanctum.pos.y, STATIONS.sanctum.pos.z + 1.8));
 
-    // Helper: Holographic Puzzle Terminal Pedestal
-    const placeConsole = (id, puzzleKind, station, ox, oz, color, label) => {
-      const pos = new THREE.Vector3(station.pos.x + ox, station.pos.y, station.pos.z + oz);
+    const placeConsole = (id, puzzleKind, pos, color, label) => {
       const g = new THREE.Group();
       g.position.copy(pos);
       const pedMat = new THREE.MeshStandardMaterial({ color: 0x132638, roughness: 0.4, metalness: 0.68 });
       const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.85 });
-
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 1.05, 12), pedMat);
       base.position.y = 0.525;
       const screen = new THREE.Mesh(new RoundedBoxGeometry(1.05, 0.68, 0.06, 2, 0.02), glowMat);
@@ -542,31 +760,26 @@ export class SectorBuilder {
       this.group.add(g);
 
       this.physics.addCylinderObstacle({ id: `obs_${id}`, x: pos.x, y: pos.y, z: pos.z, radius: 0.55, height: 1.7 });
-      this.physics.addInteractable({
-        id,
-        kind: 'console',
-        data: puzzleKind,
-        x: pos.x, y: pos.y + 1.0, z: pos.z,
-        radius: 2.9,
-        label,
-      });
-      this.waypointPos.set(id, pos.clone().add(new THREE.Vector3(0, 2.35, 0)));
+      this.physics.addInteractable({ id, kind: 'console', data: puzzleKind, x: pos.x, y: pos.y + 1.0, z: pos.z, radius: 3.0, label });
+      this.waypointPos.set(id, pos.clone().add(new THREE.Vector3(0, 2.4, 0)));
     };
 
-    placeConsole('console_switch', 'switch', STATIONS.switch, 0, -1.8, '#58eec6', {
-      ka: 'Switch L2 ჰოლო-კონსოლი', en: 'Switch L2 Holo-Console',
+    // Console 1 sits atop the 64-pin U12 LAN Controller IC Rooftop!
+    placeConsole('console_switch', 'switch', new THREE.Vector3(-13.5, 3.2, -5.8), '#4be8ff', {
+      ka: 'U12 LAN ჩიპის კონსოლი (IP კონფლიქტი)', en: 'U12 LAN Chip Console (IP Conflict)',
     });
-    placeConsole('console_router', 'router', STATIONS.router, 2.6, 1.5, '#ffb84d', {
-      ka: 'Default Gateway კონსოლი', en: 'Default Gateway Console',
+    // Console 2..5 on the Cosmic Network Nodes off the RJ-45 Harbor
+    placeConsole('console_router', 'router', new THREE.Vector3(2.6, STATIONS.router.pos.y, STATIONS.router.pos.z + 1.5), '#ffb84d', {
+      ka: 'Router Node · Default Gateway კონსოლი', en: 'Router Node · Default Gateway Console',
     });
-    placeConsole('console_dns', 'dns', STATIONS.dns, 2.0, 1.2, '#70b5ff', {
-      ka: 'DNS ტელესკოპის კონსოლი', en: 'DNS Telescope Console',
+    placeConsole('console_dns', 'dns', new THREE.Vector3(STATIONS.dns.pos.x + 2.0, STATIONS.dns.pos.y, STATIONS.dns.pos.z + 1.2), '#70b5ff', {
+      ka: 'DNS Star-Node · ტელესკოპის კონსოლი', en: 'DNS Star-Node · Telescope Console',
     });
-    placeConsole('console_relay', 'relay', STATIONS.relay, 0, -1.5, '#ff8a5c', {
-      ka: 'Transit Routing & TTL კონსოლი', en: 'Transit Routing & TTL Console',
+    placeConsole('console_relay', 'relay', new THREE.Vector3(STATIONS.relay.pos.x, STATIONS.relay.pos.y, STATIONS.relay.pos.z - 1.5), '#ff8a5c', {
+      ka: 'Transit Relay · Routing & TTL კონსოლი', en: 'Transit Relay · Routing & TTL Console',
     });
-    placeConsole('console_sanctum', 'sanctum', STATIONS.sanctum, 0, 0.8, '#c68bff', {
-      ka: 'Server Sanctum TCP ბირთვი', en: 'Server Sanctum TCP Core',
+    placeConsole('console_sanctum', 'sanctum', new THREE.Vector3(STATIONS.sanctum.pos.x, STATIONS.sanctum.pos.y, STATIONS.sanctum.pos.z + 0.8), '#c68bff', {
+      ka: 'Cloud Server · TCP Handshake ბირთვი', en: 'Cloud Server · TCP Handshake Core',
     });
   }
 
@@ -577,53 +790,54 @@ export class SectorBuilder {
       const col = new THREE.Color(isSecret ? '#ffd166' : '#58eec6');
       const g = new THREE.Group();
       g.position.set(x, y, z);
-
-      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), new THREE.MeshBasicMaterial({ color: col }));
-      const wire = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), new THREE.MeshBasicMaterial({ color: col, wireframe: true, transparent: true, opacity: 0.5 }));
-      g.add(crystal, wire);
+      g.add(
+        new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), new THREE.MeshBasicMaterial({ color: col })),
+        new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), new THREE.MeshBasicMaterial({ color: col, wireframe: true, transparent: true, opacity: 0.5 })),
+      );
       this.group.add(g);
-
       this.artifactMeshes.set(art.id, { group: g, baseY: y });
       this.physics.addCollectible({ id: art.id, x, y, z, radius: 1.35, data: art });
     }
   }
 
   buildPacketStreamPool() {
-    // 14 Crisp Overhead 3D Data-Comet Packets soaring above bridges along live NetworkSim hops!
-    const orbGeo = new THREE.SphereGeometry(0.14, 12, 10);
-    for (let i = 0; i < 14; i++) {
+    const orbGeo = new THREE.SphereGeometry(0.16, 12, 10);
+    for (let i = 0; i < 16; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0x4be8ff });
       const mesh = new THREE.Mesh(orbGeo, mat);
-      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), new THREE.MeshBasicMaterial({
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), new THREE.MeshBasicMaterial({
         color: 0x4be8ff, transparent: true, opacity: 0.24, blending: THREE.AdditiveBlending, depthWrite: false,
       }));
       mesh.add(halo);
       this.group.add(mesh);
-      this.packets.push({ mesh, mat, haloMat: halo.material, progress: i / 14 });
+      this.packets.push({ mesh, mat, haloMat: halo.material, progress: i / 16 });
     }
   }
 
   buildWaypointBeacon() {
-    // Floating 3D holographic objective diamond above the current mission console!
     this.waypointGroup = new THREE.Group();
-    const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), new THREE.MeshBasicMaterial({ color: 0xffd166 }));
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.04, 8, 24).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd166 }));
-    this.waypointGroup.add(diamond, ring);
+    this.waypointGroup.add(
+      new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), new THREE.MeshBasicMaterial({ color: 0xffd166 })),
+      new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.045, 8, 24).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd166 })),
+    );
     this.scene.add(this.waypointGroup);
   }
 
   nodeWorldPos(hopId) {
+    if (hopId === 'pcie') return new THREE.Vector3(0, 1.8, 16);
+    if (hopId === 'lan_chip') return new THREE.Vector3(-13.5, 4.8, -5);
+    if (hopId === 'rj45') return new THREE.Vector3(0, 2.8, -28.5);
     if (STATIONS[hopId]) return STATIONS[hopId].pos.clone().add(new THREE.Vector3(0, 2.85, 0));
     if (RELAY_PODS[hopId]) return RELAY_PODS[hopId].clone();
-    if (hopId === 'broken_link') return new THREE.Vector3(11, 5.8, -71);
-    return STATIONS.origin.pos.clone().add(new THREE.Vector3(0, 2.85, 0));
+    if (hopId === 'broken_link') return new THREE.Vector3(11, 5.8, -83);
+    return new THREE.Vector3(0, 1.8, 14);
   }
 
   syncNetworkState(diag, dnsDishTarget, collectedSet, activeMission) {
     this.lastDiag = diag;
     this.u.uVictory.value = diag.connected ? 1 : 0;
+    this.u.uSurge.value = diag.surgeFiltered ? 0 : 1;
 
-    // Sync Hard-Light Bridges (both 3D shader & physical walkable collider!)
     for (const [id, on] of Object.entries(diag.bridges)) {
       const b = this.bridgeMeshes.get(id);
       if (!b) continue;
@@ -631,18 +845,22 @@ export class SectorBuilder {
       this.physics.setSurfaceEnabled(b.physId, on);
     }
 
-    // Visual station indicators
+    // Update High-Voltage Surge Hazards & H5007NL Magnetics status LED!
+    for (const so of this.surgeOrbs) {
+      so.hz.active = !diag.surgeFiltered;
+      so.mesh.visible = !diag.surgeFiltered;
+    }
+    if (this.surgeSwitchBeacon) this.surgeSwitchBeacon.material.color.setHex(diag.surgeFiltered ? 0x58eec6 : 0xff4b5c);
+    if (this.rjLedLink) this.rjLedLink.material.color.setHex(diag.boardExitOk ? 0x58eec6 : 0xff4b5c);
     if (this.auxBeaconMat) this.auxBeaconMat.color.setHex(diag.lanOk ? 0x58eec6 : 0xff4b5c);
     if (this.routerBeaconMat) this.routerBeaconMat.color.setHex(diag.gatewayOk ? 0x58eec6 : 0xff4b5c);
 
-    // DNS Laser Dish aim target
     this.dnsAimPoint = dnsDishTarget === 'sanctum'
       ? STATIONS.sanctum.pos.clone().add(new THREE.Vector3(0, 3.2, 0))
       : dnsDishTarget === 'relay'
         ? RELAY_PODS.alpha.clone()
-        : new THREE.Vector3(-48, 16, -68);
+        : new THREE.Vector3(-48, 16, -78);
 
-    // Sync collected artifacts visibility
     for (const [id, o] of this.artifactMeshes) {
       const got = collectedSet.has(id);
       o.group.visible = !got;
@@ -650,71 +868,78 @@ export class SectorBuilder {
       if (physCol) physCol.collected = got;
     }
 
-    // Sync 3D Waypoint marker
     const wpId = activeMission && !diag.connected ? activeMission.waypoint : null;
-    const wpPos = wpId && this.waypointPos.get(wpId);
-    this.waypointCurrent = wpPos || null;
+    this.waypointCurrent = (wpId && this.waypointPos.get(wpId)) || null;
     this.waypointGroup.visible = !!this.waypointCurrent;
   }
 
   update(t, dt, camera, telemetry) {
     this.u.uTime.value = t;
+    const cpuLoad = (telemetry?.cpu ?? 22) / 100;
+    this.u.uLoad.value = cpuLoad;
+
     if (this.globe) this.globe.update(t, dt, 0.8, camera);
-    if (this.switchGyro) {
-      this.switchGyro.rotation.y = t * 0.9;
-      this.switchGyro.rotation.x = Math.sin(t * 0.6) * 0.35;
+
+    // Sync Moving DMA Bus Shuttle visual mesh with physics deck!
+    if (this.dmaShuttleMesh && this.dmaShuttlePhys) {
+      this.dmaShuttleMesh.position.set(this.dmaShuttlePhys.x, this.dmaShuttlePhys.y, this.dmaShuttlePhys.z);
     }
 
-    // Motherboard Ark Reactor responds to Simulation or Live PC Pulse CPU load!
-    if (this.arkCore) {
-      const load = (telemetry?.cpu ?? 20) / 100;
-      this.arkCore.rotation.y += dt * (1.2 + load * 4.5);
-      this.arkRing.rotation.x = t * (0.9 + load * 2.0);
-      this.arkRing.rotation.y = t * 0.7;
-      this.arkCoreMat.color.setHex(telemetry?.source === 'live' ? 0x58eec6 : 0x4be8ff);
+    // Spin Cooling Fan Updraft Blades & 25 MHz Quartz shockwave!
+    if (this.updraftBlades) this.updraftBlades.rotation.y = t * 11.5;
+    if (this.quartzWave) {
+      const q = (t * 1.6) % 1;
+      this.quartzWave.scale.setScalar(0.8 + q * 2.2);
+      this.quartzWave.material.opacity = 1 - q;
     }
 
-    // Smoothly rotate DNS Observatory dish toward selected cosmic target
-    if (this.dnsMount && this.dnsAimPoint) {
-      this.dnsMount.lookAt(this.dnsAimPoint);
+    // Animate Horizon CPU Core Skyscrapers & GPU Turbine!
+    for (const ct of this.cpuTowers) {
+      const hScale = 0.45 + 0.55 * (0.4 + cpuLoad * 0.6) * (0.65 + 0.35 * Math.sin(t * 2.6 + ct.phase));
+      ct.mesh.scale.y = hScale;
+      ct.mesh.position.y = 3.2 + 7 * hScale;
+    }
+    if (this.horizonGpuRing) this.horizonGpuRing.rotation.z = t * 3.5;
+
+    // Sync Moving High-Voltage Surge Orbs
+    for (const so of this.surgeOrbs) {
+      if (!so.mesh.visible) continue;
+      so.mesh.position.set(so.hz.x, so.hz.y, so.hz.z);
+      so.mesh.rotation.y = t * 6.0;
+      so.mesh.rotation.x = t * 4.0;
     }
 
-    // Animate hovering NPC droids
+    // Blink RJ-45 Amber Activity LED
+    if (this.rjLedAct) this.rjLedAct.visible = Math.sin(t * 16) > -0.2;
+
+    if (this.dnsMount && this.dnsAimPoint) this.dnsMount.lookAt(this.dnsAimPoint);
+
     for (const n of this.npcMeshes) {
       n.group.position.y = n.baseY + Math.sin(t * 2.3 + n.phase) * 0.14;
       n.halo.rotation.z = t * 1.4;
     }
 
-    // Animate floating Codex Artifacts
     for (const [, o] of this.artifactMeshes) {
       if (!o.group.visible) continue;
       o.group.position.y = o.baseY + Math.sin(t * 2.6 + o.baseY) * 0.18;
       o.group.rotation.y = t * 1.5;
     }
 
-    // Animate Relay Pods & Ambient Asteroids
     if (this.relayPodMeshes) {
       for (const [k, pod] of Object.entries(this.relayPodMeshes)) {
         pod.rotation.y = t * 0.8;
         pod.position.y = RELAY_PODS[k].y + Math.sin(t * 1.7 + RELAY_PODS[k].x) * 0.25;
       }
     }
-    if (this.asteroids) {
-      for (let i = 0; i < this.asteroids.length; i++) {
-        this.asteroids[i].rotation.y += dt * (0.12 + (i % 4) * 0.05);
-        this.asteroids[i].rotation.x += dt * 0.06;
-      }
-    }
 
-    // Animate 3D Waypoint marker
     if (this.waypointCurrent) {
       this.waypointGroup.position.copy(this.waypointCurrent);
       this.waypointGroup.position.y += Math.sin(t * 3.4) * 0.24;
       this.waypointGroup.rotation.y = t * 2.2;
     }
 
-    // Animate 3D Packet Comets flying hop-by-hop along NetworkSim's live path!
-    const hops = this.lastDiag?.hops ?? ['origin', 'switch'];
+    // Overhead 3D Packet Comets flying from PCIe -> U12 LAN Chip -> RJ-45 Port -> Cosmic Network Nodes!
+    const hops = this.lastDiag?.hops ?? ['pcie', 'lan_chip'];
     const healthy = this.lastDiag?.routeOk;
     const connected = this.lastDiag?.connected;
     const segCount = Math.max(1, hops.length - 1);
@@ -727,8 +952,6 @@ export class SectorBuilder {
       const localT = f - idx;
       const pA = this.nodeWorldPos(hops[idx]);
       const pB = this.nodeWorldPos(hops[idx + 1] ?? hops[idx]);
-
-      // High overhead cosmic arc above bridges (never blocks player's 3rd-person camera!)
       pkt.mesh.position.lerpVectors(pA, pB, localT);
       pkt.mesh.position.y += Math.sin(localT * Math.PI) * 2.6;
 
@@ -736,8 +959,7 @@ export class SectorBuilder {
       const colHex = atDeadEnd ? 0xff4b5c : connected ? 0x58eec6 : healthy ? 0x4be8ff : 0xffb84d;
       pkt.mat.color.setHex(colHex);
       pkt.haloMat.color.setHex(colHex);
-      const pulseScale = atDeadEnd ? 1.55 * (1 - (localT - 0.78) / 0.22 + 0.3) : 1.0;
-      pkt.mesh.scale.setScalar(pulseScale);
+      pkt.mesh.scale.setScalar(atDeadEnd ? 1.45 : 1.0);
     }
   }
 }

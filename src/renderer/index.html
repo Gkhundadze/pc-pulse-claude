@@ -12,26 +12,23 @@
   <div id="world-markers"></div>
 </div>
 
-<!-- Top-Left Explorer Rank, XP, Jetpack Fuel & Active Mission Tracker -->
 <aside id="hud-left"></aside>
-
-<!-- Top-Right Multi-Mode Camera Switcher, Live PC Pulse Sync, Codex & System Bar -->
 <nav id="hud-bar"></nav>
 
-<!-- Bottom Interaction Prompt [E] & Controls Guide -->
+<!-- Live Kinetic Board Status Badge (Speed-Trace Boost / Updraft Lift) -->
+<div id="kinetic-badge" hidden></div>
+
 <div id="interact-pill" hidden></div>
 <footer id="controls-bar"></footer>
-
-<!-- Center Toast Notifications (Mission Complete, Bridge Ignited, Artifact Found) -->
 <div id="toast" role="status"></div>
 
-<!-- NPC Hologram Dialogue Overlay -->
-<section id="dialogue-modal" class="overlay-card" hidden></section>
+<!-- Single-Screen Unified Mission & NPC Briefing Modal (Zero Multi-Page Clicking!) -->
+<section id="briefing-modal" class="modal-backdrop" hidden></section>
 
-<!-- Interactive Hologram Puzzle Console Overlay -->
+<!-- Interactive Hologram Puzzle Console Modal -->
 <section id="console-modal" class="modal-backdrop" hidden></section>
 
-<!-- Explorer Digital Codex Overlay -->
+<!-- Explorer Digital Codex Modal -->
 <section id="codex-modal" class="modal-backdrop" hidden></section>
 
 <script type="module" src="app.js"></script>

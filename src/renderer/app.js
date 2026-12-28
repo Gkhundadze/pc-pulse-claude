@@ -71,7 +71,7 @@ async function main() {
 
   // Restore saved progress if available
   const saved = await saveStore.load();
-  if (saved) {
+  if (saved && saved.districtVersion === 2) {
     networkSim.hydrate(saved.network);
     questMgr.hydrate(saved.quests);
     if (saved.cameraMode) cameraRig.setMode(saved.cameraMode);
@@ -84,6 +84,7 @@ async function main() {
   let prevBridges = { ...networkSim.diagnose().bridges };
 
   const persistProgress = () => saveStore.save({
+    districtVersion: 2,
     network: networkSim.serialize(),
     quests: questMgr.serialize(),
     cameraMode: cameraRig.mode,
@@ -120,9 +121,9 @@ async function main() {
 
   const warpToActiveStation = () => {
     const diag = networkSim.diagnose();
-    const targetId = diag.routeOk ? 'relay' : diag.dnsOk ? 'relay' : diag.gatewayOk ? 'dns' : diag.lanOk ? 'router' : 'origin';
-    const st = STATIONS[targetId] ?? STATIONS.origin;
-    physics.setSpawn(st.pos.x, st.pos.y + 0.35, st.pos.z + 2.2, Math.PI);
+    const targetId = diag.routeOk ? 'relay' : diag.dnsOk ? 'relay' : diag.gatewayOk ? 'dns' : diag.boardExitOk ? 'router' : 'pcb_spawn';
+    const st = STATIONS[targetId] ?? STATIONS.pcb_spawn;
+    physics.setSpawn(st.pos.x, st.pos.y + 0.35, st.pos.z + 1.8, Math.PI);
     physics.player.fuel = physics.player.maxFuel;
     hud.closeModals();
     cameraRig.snapToPlayer(physics.player);
@@ -156,7 +157,7 @@ async function main() {
         await saveStore.clear();
         networkSim.reset();
         questMgr.reset();
-        physics.setSpawn(0, 0.2, 3.8, Math.PI);
+        physics.setSpawn(0, 0.2, 13.5, Math.PI);
         cameraRig.setFocus(null);
         cameraRig.setMode('chase');
         cameraRig.snapToPlayer(physics.player);
@@ -202,8 +203,7 @@ async function main() {
   let jumpQueued = false;
 
   const interactWithNearest = () => {
-    if (hud.activeNpc) { hud.advanceNpc(); return; }
-    if (hud.activeConsole || hud.codexOpen) { hud.closeModals(); return; }
+    if (hud.isModalOpen()) { hud.closeModals(); return; }
     const it = physics.nearestInteractable();
     if (!it) return;
     const focusVec = new THREE.Vector3(it.x, it.y, it.z);
@@ -212,7 +212,12 @@ async function main() {
     if (it.kind === 'npc') {
       cameraRig.setFocus(focusVec, astroVec);
       astronaut.setScanTarget(focusVec);
-      hud.openNpc(it.data);
+      hud.openBriefing(it.data);
+    } else if (it.kind === 'field_switch' && it.data === 'surge_filter') {
+      networkSim.toggleSurgeFilter(true);
+      audio.playBridgeIgnite();
+      hud.toast(hud.T.surgeFixedToast, '', 'mint');
+      syncWorldAndQuests(true);
     } else if (it.kind === 'console') {
       cameraRig.setFocus(focusVec, astroVec);
       astronaut.setScanTarget(focusVec);
@@ -233,9 +238,15 @@ async function main() {
       if (hud.isModalOpen()) { e.preventDefault(); hud.closeModals(); return; }
       if (document.pointerLockElement) { document.exitPointerLock?.(); return; }
     }
-    if (e.code === 'KeyE' || (e.code === 'Enter' && hud.activeNpc)) {
+    if (e.code === 'KeyE' || (e.code === 'Enter' && hud.briefingNpcId)) {
       e.preventDefault();
       interactWithNearest();
+      return;
+    }
+    if (e.code === 'KeyM') {
+      e.preventDefault();
+      audio.playClick();
+      hud.toggleBriefing();
       return;
     }
     if (e.code === 'KeyJ' || e.code === 'Tab') {
@@ -310,6 +321,10 @@ async function main() {
     if (stepRes.launched) {
       audio.playBridgeIgnite();
       hud.toast(hud.T.jumpPadToast, '', 'mint');
+    }
+    if (stepRes.shocked) {
+      audio.playError();
+      hud.toast(hud.T.surgeHitToast, '', 'gold');
     }
 
     // Handle newly picked Codex Artifacts!

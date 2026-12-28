@@ -1,6 +1,6 @@
-// True deterministic mini-network simulator driving Network Orbital Sector ("The Lost Packet"):
-// Actually evaluates Subnet/IP collisions, Default Gateway, DNS A-record lookups,
-// hop-by-hop Routing Tables with real TTL decrement & Routing Loop detection, and TCP 3-Way Handshake.
+// True deterministic mini-network & hardware simulator driving District 01 (NIC PCB District + Cosmic Network Nodes):
+// Evaluates LAN Chip IP collisions, Magnetics Surge Isolation (H5007NL), Router Default Gateway,
+// DNS A-record lookups, hop-by-hop Routing Tables with real TTL decrement & loop detection, and TCP Handshake.
 
 export const VALID_SUBNET_PREFIX = '192.168.1.';
 export const GATEWAY_IP = '192.168.1.1';
@@ -16,19 +16,19 @@ export class NetworkSim {
   reset() {
     this.state = {
       originIp: ORIGIN_IP,
-      auxDockIp: '192.168.1.10', // Initial BUG #1: Duplicate IP conflict with Origin Habitat!
-      switchGateway: '0.0.0.0',  // Initial BUG #2: Default Gateway not set / Router offline
+      auxDockIp: '192.168.1.10', // Fault 1 on LAN Controller Chip: Duplicate IP collision!
+      surgeFiltered: false,      // Fault 2 on PCB Magnetics (H5007NL): High-voltage surges blocking RJ-45 harbor!
+      switchGateway: '0.0.0.0',  // Fault 3 on Router Node: Default Gateway offline
       routerPowered: false,
-      dnsDishTarget: 'void',     // 'void' | 'relay' | 'sanctum'
-      dnsRecordIp: '',           // Initial BUG #3: Missing A-record for core.pulse.space
-      // Initial BUG #4: Routing loop between Alpha <-> Beta (Beta->Sanctum physical laser severed!)
-      routes: {
-        router: 'alpha',         // 'alpha' | 'beta'
-        alpha: 'beta',           // 'beta' | 'gamma'
-        beta: 'alpha',           // 'alpha' | 'broken_direct' (direct link to sanctum is physically broken)
-        gamma: 'sanctum',        // 'sanctum' | 'alpha'
+      dnsDishTarget: 'void',     // Fault 4 on DNS Node: Laser dish misaligned & A-record empty
+      dnsRecordIp: '',
+      routes: {                  // Fault 5 on Transit Relay Node: Alpha <-> Beta Routing Loop (TTL expires!)
+        router: 'alpha',
+        alpha: 'beta',
+        beta: 'alpha',
+        gamma: 'sanctum',
       },
-      handshakeStep: 0,          // 0 = none, 1 = SYN, 2 = SYN-ACK, 3 = ACK (established!)
+      handshakeStep: 0,          // Fault 6 on Cloud Server Node: 3-Way TCP Handshake (SYN -> SYN-ACK -> ACK)
     };
   }
 
@@ -42,27 +42,28 @@ export class NetworkSim {
     if (saved.routes) this.state.routes = { ...this.state.routes, ...saved.routes };
   }
 
-  // Puzzle 1 action: Assign IP to Auxiliary Dock Terminal on Switch Ring
   setAuxDockIp(ip) {
     this.state.auxDockIp = String(ip).trim();
     return this.diagnose();
   }
 
-  // Puzzle 2 action: Power on Router Spire & set Default Gateway on LAN
+  toggleSurgeFilter(force) {
+    this.state.surgeFiltered = force !== undefined ? !!force : !this.state.surgeFiltered;
+    return this.diagnose();
+  }
+
   configureGateway(ip = GATEWAY_IP, powered = true) {
     this.state.routerPowered = !!powered;
     this.state.switchGateway = String(ip).trim();
     return this.diagnose();
   }
 
-  // Puzzle 3 action: Aim DNS Observatory Telescope & commit A-record
   configureDns(dishTarget, recordIp) {
     if (dishTarget) this.state.dnsDishTarget = dishTarget;
     if (recordIp !== undefined) this.state.dnsRecordIp = String(recordIp).trim();
     return this.diagnose();
   }
 
-  // Puzzle 4 action: Update next-hop entry in a transit node's routing table
   setRouteHop(nodeId, nextHop) {
     if (Object.hasOwn(this.state.routes, nodeId)) {
       this.state.routes[nodeId] = nextHop;
@@ -70,7 +71,6 @@ export class NetworkSim {
     return this.diagnose();
   }
 
-  // Puzzle 5 action: Advance or complete TCP 3-Way Handshake (SYN -> SYN-ACK -> ACK)
   advanceHandshake(step) {
     const diag = this.diagnose();
     if (!diag.routeOk) return diag;
@@ -79,11 +79,10 @@ export class NetworkSim {
     return this.diagnose();
   }
 
-  // Runs a full live packet simulation from Origin Habitat -> Server Sanctum!
   diagnose() {
     const s = this.state;
 
-    // 1. Check LAN / Switch IP uniqueness & subnet validity
+    // 1. LAN Chip IP uniqueness on 192.168.1.0/24
     const sameSubnet = s.auxDockIp.startsWith(VALID_SUBNET_PREFIX);
     const oct = Number(s.auxDockIp.slice(VALID_SUBNET_PREFIX.length));
     const validHostOctet = sameSubnet && Number.isInteger(oct) && oct >= 2 && oct <= 254;
@@ -98,11 +97,14 @@ export class NetworkSim {
           : null;
     const lanOk = lanError === null;
 
-    // 2. Check Default Gateway & Router Spire power
-    const gatewayOk = lanOk && s.routerPowered && s.switchGateway === GATEWAY_IP;
-    const gatewayError = !lanOk ? 'blocked_by_lan' : !s.routerPowered ? 'router_unpowered' : s.switchGateway !== GATEWAY_IP ? 'bad_gateway_ip' : null;
+    // 2. PCB Magnetics Transformer isolation (clears voltage surges & opens RJ-45 Port bridge to Router Node!)
+    const boardExitOk = lanOk && !!s.surgeFiltered;
 
-    // 3. Check DNS Resolution for core.pulse.space
+    // 3. Router Node Default Gateway
+    const gatewayOk = boardExitOk && s.routerPowered && s.switchGateway === GATEWAY_IP;
+    const gatewayError = !boardExitOk ? 'blocked_by_board' : !s.routerPowered ? 'router_unpowered' : s.switchGateway !== GATEWAY_IP ? 'bad_gateway_ip' : null;
+
+    // 4. DNS Star-Node Resolution
     const dnsOk = gatewayOk && s.dnsDishTarget === 'sanctum' && s.dnsRecordIp === SANCTUM_IP;
     const dnsError = !gatewayOk
       ? 'blocked_by_gateway'
@@ -112,13 +114,16 @@ export class NetworkSim {
           ? 'nxdomain_or_wrong_ip'
           : null;
 
-    // 4. Trace hop-by-hop across Transit Relay Belt with real TTL = 4!
-    const hops = ['origin', 'switch'];
+    // 5. Hop-by-hop Transit Relay Routing with TTL = 4
+    const hops = ['pcie', 'lan_chip', 'rj45'];
     let ttl = 4;
     let packetOutcome = 'delivered';
 
     if (!lanOk) {
+      hops.length = 2;
       packetOutcome = lanError;
+    } else if (!s.surgeFiltered) {
+      packetOutcome = 'voltage_surge';
     } else {
       hops.push('router');
       if (!gatewayOk) {
@@ -127,7 +132,6 @@ export class NetworkSim {
         hops.push('dns');
         packetOutcome = dnsError;
       } else {
-        // Real hop-by-hop routing with TTL decrement!
         let cur = 'router';
         const visitedCounts = { router: 1 };
         while (ttl > 0 && cur !== 'sanctum') {
@@ -156,18 +160,18 @@ export class NetworkSim {
     const routeOk = dnsOk && packetOutcome === 'delivered';
     const connected = routeOk && s.handshakeStep >= 3;
 
-    // Active Hard-Light Bridges unlocked physically by real network layer restoration!
     const bridges = {
-      origin_switch: true,          // local physical tether always present
-      switch_router: lanOk,         // unlocks once LAN IP collision is fixed!
-      router_dns: gatewayOk,        // unlocks once Router Gateway is online!
-      router_relay: dnsOk,          // unlocks once DNS resolves core.pulse.space!
-      relay_sanctum: routeOk,       // unlocks once TTL routing loop is resolved & packets reach Sanctum!
+      rj45_router: boardExitOk, // Bridge from Motherboard RJ-45 Harbor out to Cosmic Router Node!
+      router_dns: gatewayOk,
+      router_relay: dnsOk,
+      relay_sanctum: routeOk,
     };
 
     return {
       lanOk,
       lanError,
+      surgeFiltered: !!s.surgeFiltered,
+      boardExitOk,
       gatewayOk,
       gatewayError,
       dnsOk,
