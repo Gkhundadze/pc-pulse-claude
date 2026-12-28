@@ -119,6 +119,12 @@ export class GameHud {
       onclick: () => { this.audio.playClick(); this.toggleCodex(); },
     }, icon('projects'), ' ', T.codexBtn, ` (${artCount})`);
 
+    const warpBtn = h('button', {
+      class: 'bar-pill',
+      title: T.warpDeckBtn,
+      onclick: () => { this.audio.playJump(); this.cb.warpToStation?.(); },
+    }, '⚡ ', T.warpDeckBtn);
+
     const resetBtn = h('button', {
       class: 'bar-icon',
       title: T.resetBtn,
@@ -140,7 +146,7 @@ export class GameHud {
     const minBtn = h('button', { class: 'bar-icon', onclick: () => this.cb.action('minimize') }, icon('min'));
     const quitBtn = h('button', { class: 'bar-icon danger', onclick: () => this.cb.action('quit') }, icon('close'));
 
-    $('hud-bar').replaceChildren(camGroup, liveBtn, codexBtn, resetBtn, muteBtn, langBtn, fullBtn, minBtn, quitBtn);
+    $('hud-bar').replaceChildren(camGroup, liveBtn, warpBtn, codexBtn, resetBtn, muteBtn, langBtn, fullBtn, minBtn, quitBtn);
     $('controls-bar').textContent = T.controlsHint;
   }
 

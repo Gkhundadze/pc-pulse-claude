@@ -10,6 +10,7 @@ export class PhysicsWorld {
     this.obstacles = [];    // solid cylinders / boxes that push the capsule horizontally
     this.interactables = []; // NPCs, consoles, portals
     this.collectibles = []; // floating codex shards
+    this.jumpPads = [];     // plasma launch pads that propel the astronaut to higher decks
 
     this.player = {
       x: 0, y: 1.2, z: 0,
@@ -40,12 +41,12 @@ export class PhysicsWorld {
       accelAir: 13.5,
       frictionGround: 16.0,
       dragAir: 2.2,
-      jumpVel: 9.6,
-      jetAccel: 33.0,
-      jetMaxVy: 9.2,
-      jetBurnRate: 36.0,     // ~2.8 seconds of continuous thrust
-      jetRegenGround: 58.0,  // refills in ~1.7s on deck
-      jetRegenAir: 8.0,
+      jumpVel: 10.2,
+      jetAccel: 42.0,
+      jetMaxVy: 11.8,
+      jetBurnRate: 30.0,     // ~3.3 seconds of strong continuous climb
+      jetRegenGround: 65.0,
+      jetRegenAir: 10.0,
       stepHeight: 0.68,
       voidY: -13.5,
     };
@@ -56,6 +57,13 @@ export class PhysicsWorld {
     this.obstacles.length = 0;
     this.interactables.length = 0;
     this.collectibles.length = 0;
+    this.jumpPads.length = 0;
+  }
+
+  addJumpPad({ id, x, y, z, radius = 1.35, vx = 0, vy = 16.5, vz = 0 }) {
+    const jp = { id, x, y, z, radius, vx, vy, vz, cooldown: 0 };
+    this.jumpPads.push(jp);
+    return jp;
   }
 
   setSpawn(x, y, z, yaw = 0) {
@@ -201,8 +209,8 @@ export class PhysicsWorld {
         p.coyote = 0;
       }
 
-      // Jetpack thrust (when airborne & holding Space/Jetpack, or explicit Q/Shift+Space boost)
-      const wantJet = !!(input.jetHeld || (!p.grounded && input.jumpHeld && p.vy < 4.2 && p.coyote <= 0));
+      // Jetpack thrust (when airborne & holding Space/Jetpack, or explicit F boost)
+      const wantJet = !!(input.jetHeld || (!p.grounded && input.jumpHeld && p.vy < 6.8 && p.coyote <= 0));
       if (wantJet && p.fuel > 1.5) {
         if (p.grounded) p.vy = Math.max(p.vy, 3.4);
         p.jetpacking = true;
@@ -288,6 +296,23 @@ export class PhysicsWorld {
       p.rescueFlash = Math.max(0, p.rescueFlash - h * 1.4);
     }
 
+    // Plasma Jump-Pads check
+    let launched = false;
+    for (const jp of this.jumpPads) {
+      jp.cooldown = Math.max(0, jp.cooldown - dt);
+      if (jp.cooldown > 0) continue;
+      const dXZ = Math.hypot(p.x - jp.x, p.z - jp.z);
+      if (dXZ <= jp.radius && Math.abs(p.y - jp.y) < 1.2) {
+        p.vx = jp.vx;
+        p.vy = jp.vy;
+        p.vz = jp.vz;
+        p.grounded = false;
+        p.fuel = p.maxFuel;
+        jp.cooldown = 0.65;
+        launched = true;
+      }
+    }
+
     // Collectibles pickup check
     for (const col of this.collectibles) {
       if (col.collected) continue;
@@ -298,7 +323,7 @@ export class PhysicsWorld {
       }
     }
 
-    return { picked };
+    return { picked, launched };
   }
 
   // Finds best nearby interactable (`[E]`) weighted by distance & facing angle

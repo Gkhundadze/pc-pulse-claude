@@ -15,7 +15,7 @@ import { TelemetryBus } from '../game/engine/TelemetryBus.js';
 import { NetworkSim } from '../game/sim/NetworkSim.js';
 import { GameHud } from '../game/ui/GameHud.js';
 import { ARTIFACTS, MISSIONS } from '../game/worlds/network-sector/missions.js';
-import { SectorBuilder } from '../game/worlds/network-sector/SectorBuilder.js';
+import { SectorBuilder, STATIONS } from '../game/worlds/network-sector/SectorBuilder.js';
 
 const pulse = window.pulse ?? null;
 const $ = id => document.getElementById(id);
@@ -118,6 +118,18 @@ async function main() {
     return diag;
   };
 
+  const warpToActiveStation = () => {
+    const diag = networkSim.diagnose();
+    const targetId = diag.routeOk ? 'relay' : diag.dnsOk ? 'relay' : diag.gatewayOk ? 'dns' : diag.lanOk ? 'router' : 'origin';
+    const st = STATIONS[targetId] ?? STATIONS.origin;
+    physics.setSpawn(st.pos.x, st.pos.y + 0.35, st.pos.z + 2.2, Math.PI);
+    physics.player.fuel = physics.player.maxFuel;
+    hud.closeModals();
+    cameraRig.snapToPlayer(physics.player);
+    hud.toast(hud.T.warpedToast, st.title, 'cyan');
+    persistProgress();
+  };
+
   const hud = new GameHud({
     cameraRig,
     networkSim,
@@ -125,6 +137,7 @@ async function main() {
     audio,
     callbacks: {
       action: name => pulse?.action(name),
+      warpToStation: warpToActiveStation,
       toggleLive: async on => {
         if (pulse?.setLiveTelemetry) {
           const st = await pulse.setLiveTelemetry(on);
@@ -230,6 +243,12 @@ async function main() {
       hud.toggleCodex();
       return;
     }
+    if (e.code === 'KeyT') {
+      e.preventDefault();
+      audio.playJump();
+      warpToActiveStation();
+      return;
+    }
     if (e.code === 'KeyV') {
       e.preventDefault();
       audio.playClick();
@@ -287,6 +306,11 @@ async function main() {
       sprint: !hud.isModalOpen() && (keys.has('ShiftLeft') || keys.has('ShiftRight')),
     });
     jumpQueued = false;
+
+    if (stepRes.launched) {
+      audio.playBridgeIgnite();
+      hud.toast(hud.T.jumpPadToast, '', 'mint');
+    }
 
     // Handle newly picked Codex Artifacts!
     if (stepRes.picked.length) {

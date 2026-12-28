@@ -149,14 +149,49 @@ export class SectorBuilder {
 
     const rimRing = new THREE.Mesh(new THREE.TorusGeometry(r - 0.12, 0.075, 10, 48).rotateX(Math.PI / 2), rimMat);
     rimRing.position.y = 0.02;
-    const innerRing = new THREE.Mesh(new THREE.RingGeometry(r * 0.52, r * 0.56, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({
-      color: col, transparent: true, opacity: 0.38, side: THREE.DoubleSide,
-    }));
-    innerRing.position.y = 0.015;
 
-    g.add(topDisc, underCone, thrusterCore, rimRing, innerRing);
+    // Sci-Fi Cybernetic Hex & Circuit Deck Shader Overlay (eliminates bare flat-floor look!)
+    const floorOverlay = new THREE.Mesh(new THREE.CircleGeometry(r - 0.18, 48).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      uniforms: { uTime: this.u.uTime, uColor: { value: col }, uRad: { value: r } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: /* glsl */`
+        uniform float uTime, uRad; uniform vec3 uColor; varying vec2 vP;
+        float hexDist(vec2 p){ p = abs(p); return max(dot(p, normalize(vec2(1., 1.732))), p.x); }
+        void main(){
+          float d = length(vP), a = atan(vP.y, vP.x);
+          // Hexagonal tiling
+          vec2 r = vec2(1., 1.732), h = r * .5, q = vP * 1.15;
+          vec2 a1 = mod(q, r) - h, b1 = mod(q - h, r) - h;
+          vec2 gv = dot(a1, a1) < dot(b1, b1) ? a1 : b1;
+          float hexLine = smoothstep(.055, .01, abs(.5 - hexDist(gv)));
+          // Concentric circuit rings & 8 radial bus traces
+          float rings = smoothstep(.045, .0, abs(fract(d * .45) - .5) - .46);
+          float spokes = smoothstep(.04, .0, abs(sin(a * 4.))) * step(1.6, d);
+          float pulse = exp(-pow(d - mod(uTime * 3.2, uRad), 2.) * 1.8) * .35;
+          float intensity = hexLine * .15 + rings * .24 + spokes * .14 + pulse * (hexLine + .25);
+          gl_FragColor = vec4(uColor * intensity, clamp(intensity, 0., .75));
+        }`,
+    }));
+    floorOverlay.position.y = 0.014;
+
+    // Perimeter Sci-Fi Energy Bollards with glowing light strips
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const bx = Math.cos(ang) * (r - 0.55), bz = Math.sin(ang) * (r - 0.55);
+      const post = new THREE.Mesh(new RoundedBoxGeometry(0.18, 0.65, 0.18, 2, 0.03), underMat);
+      post.position.set(bx, 0.325, bz);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.42, 0.21), rimMat);
+      cap.position.set(bx, 0.36, bz);
+      cap.lookAt(0, 0.36, 0);
+      g.add(post, cap);
+    }
+
+    g.add(topDisc, underCone, thrusterCore, rimRing, floorOverlay);
     this.group.add(g);
-    this.stationRings.push({ mesh: innerRing, baseColor: col.clone() });
+    this.stationRings.push({ mesh: floorOverlay, baseColor: col.clone() });
 
     this.physics.addDiscDeck({ id: `deck_${id}`, x: pos.x, y: pos.y, z: pos.z, radius: r, safe });
     return g;
@@ -213,6 +248,26 @@ export class SectorBuilder {
     mesh.lookAt(b.x, b.y + 0.025, b.z);
     this.group.add(mesh);
 
+    // Futuristic Bridge Portal Archways at both ends of the Hard-Light Bridge!
+    const archMat = new THREE.MeshStandardMaterial({ color: 0x13263a, roughness: 0.4, metalness: 0.7 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(colorHex) });
+    for (const endPos of [a, b]) {
+      const gate = new THREE.Group();
+      gate.position.copy(endPos);
+      gate.lookAt(b.x, endPos.y, b.z);
+      for (const sx of [-1.7, 1.7]) {
+        const pil = new THREE.Mesh(new RoundedBoxGeometry(0.26, 2.3, 0.26, 2, 0.04), archMat);
+        pil.position.set(sx, 1.15, 0);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.9, 0.30), glowMat);
+        strip.position.set(sx, 1.15, 0);
+        gate.add(pil, strip);
+      }
+      const crossBar = new THREE.Mesh(new RoundedBoxGeometry(3.7, 0.20, 0.24, 2, 0.04), archMat);
+      crossBar.position.set(0, 2.32, 0);
+      gate.add(crossBar);
+      this.group.add(gate);
+    }
+
     this.physics.addBridge({
       id: `bridge_${id}`,
       ax: a.x, ay: a.y, az: a.z,
@@ -229,18 +284,58 @@ export class SectorBuilder {
       this.decorateStation(st.id, g, st);
     }
 
-    // Secret Lower Jetpack Asteroid Vault near Transit Relay Belt!
+    // Secret Lower Jetpack Asteroid Vault near Transit Relay Belt (safe: false + Golden Plasma Launch Jump-Pad back to Relay!)
     const secretPos = new THREE.Vector3(20.5, -1.6, -54.0);
     const sg = new THREE.Group();
     sg.position.copy(secretPos);
     const secretMat = new THREE.MeshStandardMaterial({ color: 0x1a1530, roughness: 0.4, metalness: 0.7 });
-    const deck = new THREE.Mesh(new RoundedBoxGeometry(5.6, 0.6, 5.6, 3, 0.14), secretMat);
+    const deck = new THREE.Mesh(new RoundedBoxGeometry(6.2, 0.6, 6.2, 3, 0.14), secretMat);
     deck.position.y = -0.3;
-    const goldRim = new THREE.Mesh(new THREE.RingGeometry(2.3, 2.55, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.DoubleSide }));
+    const goldRim = new THREE.Mesh(new THREE.RingGeometry(2.5, 2.8, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd166, side: THREE.DoubleSide }));
     goldRim.position.y = 0.02;
-    sg.add(deck, goldRim);
+
+    // Golden Plasma Jump-Pad on the western edge of Secret Vault -> launches astronaut directly back onto Transit Relay Belt!
+    const padX = secretPos.x - 1.7, padZ = secretPos.z - 0.8;
+    const padGroup = new THREE.Group();
+    padGroup.position.set(-1.7, 0.03, -0.8);
+    const padRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 10, 28).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x58eec6 }));
+    const padBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.92, 2.4, 18, 1, true), new THREE.MeshBasicMaterial({
+      color: 0x58eec6, transparent: true, opacity: 0.28, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    padBeam.position.y = 1.2;
+    padGroup.add(padRing, padBeam);
+    sg.add(deck, goldRim, padGroup);
     this.group.add(sg);
-    this.physics.addBoxDeck({ id: 'deck_secret_vault', x: secretPos.x, y: secretPos.y, z: secretPos.z, w: 5.6, d: 5.6, safe: true });
+
+    this.physics.addBoxDeck({ id: 'deck_secret_vault', x: secretPos.x, y: secretPos.y, z: secretPos.z, w: 6.2, d: 6.2, safe: false });
+    this.physics.addJumpPad({
+      id: 'jp_secret_to_relay',
+      x: padX, y: secretPos.y, z: padZ,
+      radius: 1.35,
+      vx: -7.6, vy: 16.4, vz: -2.3,
+    });
+
+    // Ambient Cosmic Asteroid Belt around the sector for spatial depth!
+    this.asteroids = [];
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x1a2838, roughness: 0.78, metalness: 0.25 });
+    const crystalMat = new THREE.MeshBasicMaterial({ color: 0x38bfe0 });
+    for (let i = 0; i < 48; i++) {
+      const ang = (i / 48) * Math.PI * 2 + (i % 5) * 0.2;
+      const dist = 28 + (i * 17) % 44;
+      const cz = -40 + Math.sin(ang) * dist;
+      const cx = Math.cos(ang) * dist;
+      const cy = -8 + ((i * 13) % 24);
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.6 + (i % 4) * 0.45, 0), rockMat);
+      rock.position.set(cx, cy, cz);
+      rock.rotation.set(i * 0.7, i * 1.1, 0);
+      if (i % 3 === 0) {
+        const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), crystalMat);
+        shard.position.set(0.45, 0.35, 0);
+        rock.add(shard);
+      }
+      this.group.add(rock);
+      this.asteroids.push(rock);
+    }
 
     // 5 Hard-Light Bridges
     this.makeHardLightBridge('origin_switch', STATIONS.origin, STATIONS.switch, '#4be8ff', true);
@@ -597,11 +692,17 @@ export class SectorBuilder {
       o.group.rotation.y = t * 1.5;
     }
 
-    // Animate Relay Pods
+    // Animate Relay Pods & Ambient Asteroids
     if (this.relayPodMeshes) {
       for (const [k, pod] of Object.entries(this.relayPodMeshes)) {
         pod.rotation.y = t * 0.8;
         pod.position.y = RELAY_PODS[k].y + Math.sin(t * 1.7 + RELAY_PODS[k].x) * 0.25;
+      }
+    }
+    if (this.asteroids) {
+      for (let i = 0; i < this.asteroids.length; i++) {
+        this.asteroids[i].rotation.y += dt * (0.12 + (i % 4) * 0.05);
+        this.asteroids[i].rotation.x += dt * 0.06;
       }
     }
 
