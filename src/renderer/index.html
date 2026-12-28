@@ -2,53 +2,38 @@
 <html lang="ka">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:">
-<title>PC Pulse</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:">
+<title>PC Pulse: Digital Worlds</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="world"><canvas id="scene" aria-hidden="true"></canvas><div id="labels"></div></div>
+<div id="world">
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div id="world-markers"></div>
+</div>
 
-<aside id="left" class="panel">
-  <header id="left-head" class="panel-head">
-    <div id="health" aria-live="polite"><h1 id="h-title"></h1><p id="h-text"></p></div>
-    <button id="fold-left" class="icon-btn"></button>
-  </header>
-  <div id="left-body" class="panel-scroll">
-    <div id="chassis-row"></div>
-    <h2 id="t-temps"></h2><div id="temps-box"></div>
-    <h2 id="t-stress"></h2><div id="stress-box"></div>
-    <h2 id="t-legend"></h2><div id="legend"></div>
-    <h2 id="t-figures"></h2><div id="figures"></div>
-    <div id="exact"><p></p><button></button></div>
-  </div>
-</aside>
+<!-- Top-Left Explorer Rank, XP, Jetpack Fuel & Active Mission Tracker -->
+<aside id="hud-left"></aside>
 
-<aside id="side" class="panel">
-  <div id="feed">
-    <header class="panel-head feed-head">
-      <h2 id="t-now"></h2>
-      <button id="fold-right-feed" class="icon-btn"></button>
-    </header>
-    <ol id="board"></ol>
-    <div id="notes" aria-live="polite"></div>
-  </div>
-  <div id="detail" hidden>
-    <header id="detail-head" class="panel-head"></header>
-    <div id="detail-body" class="panel-scroll"></div>
-  </div>
-</aside>
+<!-- Top-Right Multi-Mode Camera Switcher, Live PC Pulse Sync, Codex & System Bar -->
+<nav id="hud-bar"></nav>
 
-<section id="metrics-wrap">
-  <button id="fold-bottom" class="fold-mini"></button>
-  <div id="metrics"></div>
-</section>
-<div id="fold-tabs"></div>
-<nav id="bar"></nav>
-<div id="hello" role="status"></div>
-<div id="tip" role="tooltip" hidden></div>
-<div id="notice" role="status" hidden></div>
-<div id="help" hidden></div>
+<!-- Bottom Interaction Prompt [E] & Controls Guide -->
+<div id="interact-pill" hidden></div>
+<footer id="controls-bar"></footer>
+
+<!-- Center Toast Notifications (Mission Complete, Bridge Ignited, Artifact Found) -->
+<div id="toast" role="status"></div>
+
+<!-- NPC Hologram Dialogue Overlay -->
+<section id="dialogue-modal" class="overlay-card" hidden></section>
+
+<!-- Interactive Hologram Puzzle Console Overlay -->
+<section id="console-modal" class="modal-backdrop" hidden></section>
+
+<!-- Explorer Digital Codex Overlay -->
+<section id="codex-modal" class="modal-backdrop" hidden></section>
+
 <script type="module" src="app.js"></script>
 </body>
 </html>

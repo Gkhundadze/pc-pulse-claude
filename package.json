@@ -1,8 +1,8 @@
 {
-  "name": "pc-pulse",
-  "productName": "PC Pulse",
-  "version": "3.3.0",
-  "description": "Real-time animated 3D monitor of your computer for Windows",
+  "name": "pc-pulse-digital-worlds",
+  "productName": "PC Pulse Digital Worlds",
+  "version": "0.1.0-worlds.1",
+  "description": "3D Cosmic Space Adventure & Computer Science Exploration Game powered by PC Pulse",
   "main": "src/main/main.js",
   "private": true,
   "license": "MIT",
@@ -10,10 +10,10 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "node scripts/build-collector.mjs && node scripts/build-geo.mjs && node scripts/build-app.mjs",
+    "build": "node scripts/build-app.mjs",
     "app": "node scripts/build-app.mjs",
     "start": "electron .",
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/digital-worlds.test.js",
     "package": "node scripts/package.mjs"
   },
   "devDependencies": {
