@@ -6,7 +6,7 @@ const whole = v => Math.abs(v - Math.round(v)) < 1e-6;
 
 // When the fingers leave the trackpad macOS goes on sending steps for another second or two, each a little smaller than the one before.
 // The page is not told that the fingers are gone, but a hand never slows down so evenly: such a run is faded out and then ignored.
-const EVEN = 40, GONE = 130; // ms an even fall may last at full strength, and until it counts for nothing
+const EVEN = 150, GONE = 450; // ms an even fall may last at full strength, and until it counts for nothing
 const STEADY = 900;          // ms in which the steps would fall to a third if the fall were too slow to be one
 
 export class Gestures {

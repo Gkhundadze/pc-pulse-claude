@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { MAC } from '../i18n.js';
 import { MacPicture, Picture } from './picture.js';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLOW, RGB } from '../palette.js';
 import { Backdrop } from './backdrop.js';
@@ -10,6 +9,7 @@ import { Globe, GLOBE_POS, GLOBE_R, isSatelliteOrg } from './globe.js';
 import { GpuStress } from '../stressGpu.js';
 import { BEHIND, Disc, Mirror } from './ground.js';
 import { Glide } from '../glide.js';
+import { fit, LOW, Orbit } from './orbit.js';
 import { BITS, Laptop, LINES, NIC, PARTS } from './laptop.js';
 import { HITS, MacBook, NAMES, useMacBook } from './m3.js';
 import { D, Pcb, SPOTS, W, Y } from './pcb.js';
@@ -24,6 +24,7 @@ const lg = (v, base, span) => Math.min(1, Math.log10(1 + v / base) / span);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0), DARK = new THREE.Color(0, 0, 0);
 const HOME = { pos: V(0, 8.6, 23.2), at: V(0, 2.0, -1.2) };
+const FRAME = [[-6.4, 3.8, -4.4, 1.5], [6.4, 4.3, -4.6, 1.5], [-6.4, 2.2, -1.2, 1.7], [6.5, 2.5, -1.2, 1.7], [-5.7, 1.1, 1.9, 1.7], [5.7, 1.1, 1.9, 1.7], [-3.4, 0.6, 4.3, 1.7], [3.4, 0.6, 4.3, 1.7], [0, 0.6, 5.1, 1.7], [...GLOBE_POS.toArray(), GLOBE_R]]; // what the home view shows: all seats with their names, and the Earth
 const HELD = { turn: [0, 3], slide: [2] }; // states of the camera controls: mouse and one finger, right button
 const PAD = V(0.15, 0.34, 1.6);
 const PLACE = Object.fromEntries([...Object.entries(PARTS), ['pad', PAD]].map(([id, p]) => [id, { p: id === 'net' ? CARD.at : p, r: 0 }]));
@@ -68,8 +69,8 @@ export class Stage {
     this.inset = { l: 0, r: 0, b: 0, x: 0, y: 0 };
 
     // drag to look around, right button to slide, wheel to come closer
-    const c = this.controls = new OrbitControls(this.camera, surface);
-    Object.assign(c, { enableDamping: false, rotateSpeed: 0.55, panSpeed: 1, zoomSpeed: 0.9, zoomToCursor: true, minDistance: 0.9, maxDistance: 80, maxPolarAngle: 1.66, autoRotateSpeed: 0.55 });
+    const c = this.controls = new Orbit(this.camera, surface);
+    Object.assign(c, { enableDamping: false, rotateSpeed: 0.55, panSpeed: 1, zoomSpeed: 0.9, zoomToCursor: true, minDistance: 0.9, maxDistance: 80, autoRotateSpeed: 0.55 });
     c.target.copy(HOME.at);
     c.addEventListener('start', () => { this.flight = null; this.free = true; this.glide.stop(); });
     // The scene goes exactly with the hand and stops with it; only a release in the middle of a movement runs on for a moment.
@@ -150,6 +151,7 @@ export class Stage {
   load(earth) { return this.globe.load(earth, Math.min(8, this.renderer.capabilities.getMaxAnisotropy())); }
 
   resize(w, h) {
+    const same = w === this.w && h === this.h;
     this.w = w; this.h = h;
     const pr = Math.min(window.devicePixelRatio, MAC ? 1.3 : 1.5) * this.quality * (this.chill ? 0.75 : 1);
     this.renderer.setPixelRatio(pr);
@@ -161,10 +163,22 @@ export class Stage {
     this.flow.u.uPx.value = this.disc.u.uPx.value = this.px * this.camera.projectionMatrix.elements[5] * 0.5;
     this.mirror.resize(w * pr, h * pr);
     this.reframe(true);
+    if (!same) this.settle();
   }
 
   // Keep the middle of the scene in the middle of the space the panels leave free.
-  setInsets(l, r, b) { Object.assign(this.inset, { l, r, b }); }
+  setInsets(l, r, b) {
+    const i = this.inset, same = Math.abs(l - i.l) + Math.abs(r - i.r) + Math.abs(b - i.b) < 1;
+    Object.assign(i, { l, r, b });
+    if (!same) this.settle();
+  }
+  // The home view depends on the free space. When that changes, the camera that stands at home goes to the new one.
+  settle() {
+    if (!this.w) return;
+    const i = this.inset, w = Math.max(240, this.w - i.l - i.r - 72), h = Math.max(200, this.h - i.b - 40);
+    this.controls.home = fit(FRAME, HOME.at, V(0, 0, 0).copy(HOME.pos).sub(HOME.at), w, h, this.h / 2 / Math.tan(this.camera.fov * Math.PI / 360));
+    if (!this.free && !this.controls.autoRotate) this.home(this.clock < 2 ? 2.8 : 1.25);
+  }
   reframe(now) {
     const i = this.inset, x = (i.r - i.l) / 2, y = i.b / 2;
     if (!now && Math.abs(x - i.x) + Math.abs(y - i.y) < 0.3) return;
@@ -291,6 +305,13 @@ export class Stage {
   setMode(mode) {
     if (!MODES.includes(mode) || mode === this.mode) return;
     this.mode = mode;
+    const c = this.controls, y = (this.flight?.p1 ?? this.camera.position).y;
+    c.floor = mode === 'galaxy' ? null : LOW; // among the stars there is no floor
+    if (c.floor !== null && y < LOW) { // the floor comes back: the camera rises above it
+      const at = c.target.clone().setY(Math.max(0.5, c.target.y)), s = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(c.target));
+      s.phi = Math.min(s.phi, 1.3);
+      this.fly(at.clone().add(V(0, 0, 0).setFromSpherical(s)), at);
+    }
     for (const r of this.routes.rows.values()) this.routes.freeze(r);
     this.morph = 0;
   }
@@ -372,8 +393,8 @@ export class Stage {
   }
 
   // ------------------------------------------------------------------ camera
-  fly(pos, at, dur = 1.25) { this.glide.stop(); this.flight = { t: 0, dur, p0: this.camera.position.clone(), a0: this.controls.target.clone(), p1: pos.clone(), a1: at.clone() }; }
-  home() { this.globe.hold = false; this.free = false; this.sway = 0; this.fly(HOME.pos.clone().multiplyScalar(Math.max(1, 1.72 / this.camera.aspect)), HOME.at); }
+  fly(pos, at, dur = 1.25) { this.glide.stop(); this.flight = { t: 0, dur, p0: this.camera.position.clone(), s0: new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target)), s1: new THREE.Spherical().setFromVector3(pos.clone().sub(at)), a0: this.controls.target.clone(), p1: pos.clone(), a1: at.clone() }; }
+  home(dur) { const v = this.controls.home ?? HOME; this.globe.hold = false; this.free = false; this.sway = 0; this.fly(v.pos, v.at, dur); }
 
   // Fly up to a thing; after that, dragging circles around it.
   focus(sel) {
@@ -445,20 +466,21 @@ export class Stage {
 
   steer(dt) {
     const c = this.controls, cam = this.camera;
+    const low = () => { if (c.floor !== null && cam.position.y < LOW) cam.position.y = LOW; };
     if (this.keys.size) {
       const k = n => (this.keys.has(n) ? 1 : 0), speed = dt * Math.max(2.5, cam.position.distanceTo(c.target) * 0.7);
       const f = this.side.copy(c.target).sub(cam.position).setY(0).normalize(), r = this.tmp.copy(f).cross(UP);
       const move = V(0, 0, 0).addScaledVector(f, k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown')).addScaledVector(r, k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft')).addScaledVector(UP, k('KeyE') - k('KeyQ'));
-      if (move.lengthSq()) { move.multiplyScalar(speed); cam.position.add(move); c.target.add(move); this.flight = null; this.free = true; c.update(); }
+      if (move.lengthSq()) { move.multiplyScalar(speed); move.y = -c.down(-move.y); cam.position.add(move); c.target.add(move); this.flight = null; this.free = true; c.update(); }
     }
     if (this.flight) {
       const f = this.flight;
       f.t = Math.min(1, f.t + dt / f.dur);
       const u = f.t, e = u * u * u * (u * (u * 6 - 15) + 10);
-      cam.position.lerpVectors(f.p0, f.p1, e);
-      c.target.lerpVectors(f.a0, f.a1, e);
-      c.target.clampLength(0, 45);
-      if (cam.position.y < 0.25) cam.position.y = 0.25;
+      const turn = (f.s1.theta - f.s0.theta) % (2 * Math.PI), mix = k => f.s0[k] + (f.s1[k] - f.s0[k]) * e; // around the scene, by the shorter way, and never through it
+      c.target.lerpVectors(f.a0, f.a1, e).clampLength(0, 45);
+      cam.position.setFromSphericalCoords(mix('radius'), mix('phi'), f.s0.theta + (Math.abs(turn) > Math.PI ? turn - Math.sign(turn) * 2 * Math.PI : turn) * e).add(c.target);
+      if (f.p0.y >= LOW) low();
       cam.lookAt(c.target);
       if (f.t === 1) { this.flight = null; c.update(); }
       cam.updateMatrixWorld();
@@ -473,7 +495,7 @@ export class Stage {
     if (on) this.carry(on[0], on[1], this.gliding);
     c.target.clampLength(0, 45);
     c.update(dt);
-    if (cam.position.y < 0.25) cam.position.y = 0.25; // never below the floor
+    low();
     cam.updateMatrixWorld();
   }
 
@@ -537,11 +559,17 @@ export class Stage {
   }
 
   // ------------------------------------------------------------------ pointing and labels
+  // How far away the bottom of the laptop is for a look from below. It hides everything inside.
+  bottom(o, d) {
+    const far = o.y < 0 && d.y > 0 ? (0.05 - o.y) / d.y : Infinity;
+    return Math.abs(o.x + d.x * far) < W / 2 + 0.1 && Math.abs(o.z + d.z * far) < D / 2 + 0.1 ? far : Infinity;
+  }
   pick(x, y) {
     this.ray.setFromCamera(new THREE.Vector2(x / this.w * 2 - 1, 1 - y / this.h * 2), this.camera);
     const balls = [...this.orbs.map.values()].filter(o => !o.leaving).map(o => o.ball);
     const hit = this.ray.intersectObjects([...balls, ...(this.globe.pickables ?? []), ...(MAC && this.net.cable.present < 0.5 ? this.hit.filter(m => m !== this.cableHit) : this.hit), this.laptop.panel, this.net.routerHit, this.globe.body], false)[0];
     const what = hit?.object.userData.pick, { origin: o, direction: d } = this.ray.ray, far = (Y - o.y) / d.y; // where the look meets the board
+    if (this.bottom(o, d) < (hit?.distance ?? 1e9)) return null;
     if (MAC && (!what || what.type === 'bit' || what.type === 'part')) { // the lines to the shared memory run on the chip, a little higher
       const top = far - 0.086 / -d.y, line = top > 0 && top < (hit?.distance ?? 1e9) + 0.6 && Pcb.near(o.x + d.x * top, o.z + d.z * top, 0.012, true);
       if (line) return { type: 'bit', id: `line-${line}`, of: LINES[line] };
@@ -563,6 +591,7 @@ export class Stage {
     const x = (v.x * 0.5 + 0.5) * this.w, y = (0.5 - v.y * 0.5) * this.h;
     const cam = this.camera.position, ray = this.lr ??= new THREE.Ray(), d = cam.distanceTo(p);
     ray.origin.copy(cam); ray.direction.copy(p).sub(cam).normalize();
+    if (this.bottom(cam, ray.direction) < d) return null;
     this.sph ??= new THREE.Sphere(GLOBE_POS, GLOBE_R * 0.99);
     const g = ray.intersectSphere(this.sph, this.tmp);
     if (g && g.distanceTo(cam) < d - (onGlobe ? 0.25 : 0.05)) return null;

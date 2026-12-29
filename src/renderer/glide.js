@@ -1,6 +1,6 @@
-// After the button is released the picture runs on for a moment, so that a throw does not end like a wall. It is short, and it is
+// After the button is released the picture runs on for a moment, so that a throw does not end like a wall. It is
 // measured in time, not in frames: at 30 and at 60 frames per second it takes equally long and leads to the same place.
-export const GLIDE = 0.15;  // seconds
+export const GLIDE = 0.5;   // seconds
 const LOOK = 50;            // ms before the release that tell how fast the hand was
 const STOOD = 34;           // ms without a movement: the hand had stopped, nothing runs on
 
