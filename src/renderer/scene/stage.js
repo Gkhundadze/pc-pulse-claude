@@ -302,6 +302,7 @@ export class Stage {
   }
 
   // Another animation: every road bends from its old shape into the new one.
+  setFinish(id) { this.laptop.setFinish?.(id); }
   setMode(mode) {
     if (!MODES.includes(mode) || mode === this.mode) return;
     this.mode = mode;
@@ -515,6 +516,7 @@ export class Stage {
     const b = this.back.u;
     b.uTime.value = t; b.uBeat.value = this.phase % 1; b.uLoad.value = load;
     this.laptop.update(t, dt, this.phase);
+    this.laptop.see?.(this.camera.position);
     this.globe.update(t, dt, this.threads.ways.zoom, this.camera);
     this.gpuStress.run(this.renderer, dt);
     this.routes.globe.copy(this.globe.spin.matrixWorld);

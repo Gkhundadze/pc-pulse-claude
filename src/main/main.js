@@ -16,7 +16,8 @@ const nativeDir = app.isPackaged ? process.resourcesPath : path.join(root, 'buil
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
 const MAC = process.platform === 'darwin';
 const MODES = ['road', 'galaxy', 'circuit'];
-const defaults = { displayId: null, seenHelp: 0, lang: 'ka', mode: 'road', chill: false, trace: true };
+const FINISHES = ['starlight', 'midnight', 'silver', 'space'];
+const defaults = { finish: 'starlight', displayId: null, seenHelp: 0, lang: 'ka', mode: 'road', chill: false, trace: true };
 
 const STR = strings(MAC);
 const HELP_VERSION = 5; // bump when the help says something new
@@ -51,7 +52,7 @@ function place() {
 
 function state() {
   return {
-    platform: process.platform, lang: settings.lang, mode: MODES.includes(settings.mode) ? settings.mode : 'road', chill: settings.chill === true, trace: settings.trace !== false, seenHelp: settings.seenHelp === HELP_VERSION, exact: collector.exactState, fullscreen: win?.isFullScreen() ?? true,
+    platform: process.platform, lang: settings.lang, finish: FINISHES.includes(settings.finish) ? settings.finish : 'starlight', mode: MODES.includes(settings.mode) ? settings.mode : 'road', chill: settings.chill === true, trace: settings.trace !== false, seenHelp: settings.seenHelp === HELP_VERSION, exact: collector.exactState, fullscreen: win?.isFullScreen() ?? true,
     autostart: app.getLoginItemSettings().openAtLogin, displays: screen.getAllDisplays().length,
   };
 }
@@ -78,6 +79,7 @@ const actions = {
   display: nextDisplay,
   chill: () => save({ chill: !settings.chill }),
   ...Object.fromEntries(MODES.map(m => [`mode:${m}`, () => save({ mode: m })])),
+  ...Object.fromEntries(FINISHES.map(f => [`finish:${f}`, () => save({ finish: f })])), // the colour of the MacBook
   lang: () => { save({ lang: settings.lang === 'ka' ? 'en' : 'ka' }); model.lang = settings.lang; },
   helpSeen: () => save({ seenHelp: HELP_VERSION }),
   fullscreen: () => {
@@ -111,6 +113,7 @@ function buildMenu() {
     { label: m.view, submenu: [
       ...MODES.map(x => ({ label: t.modes[x], type: 'radio', checked: state().mode === x, click: actions[`mode:${x}`] })), { type: 'separator' },
       { label: t.chill, type: 'checkbox', checked: settings.chill === true, click: actions.chill },
+      { label: m.finish, submenu: FINISHES.map(f => ({ label: m.finishes[f], type: 'radio', checked: state().finish === f, click: actions[`finish:${f}`] })) },
       { label: m.lang, click: actions.lang }, { type: 'separator' },
       { id: 'full', label: m.full, accelerator: 'Ctrl+Cmd+F', click: actions.fullscreen },
     ] },

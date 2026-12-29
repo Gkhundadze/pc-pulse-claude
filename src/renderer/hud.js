@@ -1,3 +1,4 @@
+import { FINISHES } from './scene/air.js';
 import { Board } from './board.js';
 import { FLOWS, HEX, hexOf } from './palette.js';
 import { h, icon } from './format.js';
@@ -127,7 +128,11 @@ export class Hud {
       h('span', { class: 'ff-lbl' }, T.chassisLabel, this.chassisTag),
       h('div', { class: 'ff-group' }, mkChassis('laptop'), mkChassis('desktop')),
     );
-    if (MAC) $('chassis-row').style.display = 'none'; // the computer is known
+    if (MAC) { // the computer is known, only its colour is not
+      this.finishes = Object.keys(FINISHES).map(id => h('button', { class: 'swatch', 'data-finish': id, title: T.finishes[id], 'aria-label': T.finishes[id], onclick: () => this.action(`finish:${id}`) }));
+      this.finishes.forEach(b => b.style.setProperty('--c', FINISHES[b.dataset.finish][1]));
+      $('chassis-row').replaceChildren(h('span', { class: 'ff-lbl' }, T.finish), h('div', { class: 'ff-group', role: 'group', 'aria-label': T.finish }, this.finishes));
+    }
     this.syncChassisUI();
 
     // Hardware Temperature gauges (in-place updated, zero flicker)
@@ -308,6 +313,7 @@ export class Hud {
     this.btn.display.hidden = st.displays < 2;
     this.btn.chill.setAttribute('aria-pressed', st.chill);
     for (const m of this.modes) m.setAttribute('aria-pressed', m.dataset.mode === st.mode);
+    for (const b of this.finishes ?? []) b.setAttribute('aria-pressed', b.dataset.finish === st.finish);
     if (this.st && this.st.mode !== st.mode) this.hello(...T.modes[st.mode]);
     else if (this.st && this.st.chill !== st.chill) this.hello(...(st.chill ? T.chillOn : T.chillOff));
     this.st = st;

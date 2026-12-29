@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { base, CASE, deck, FINISHES, LID, lid, mark, matt, plate, present, SCREEN } from './air.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLOW, RGB } from '../palette.js';
 import { BITS, Laptop, LINES, NIC, PARTS, PORT, useParts } from './laptop.js';
@@ -94,30 +95,33 @@ export function cores(n, calm = 4) {
 
 export class MacBook extends Laptop {
   constructor(env) {
-    super(env);
+    super(env); // builds everything, and calls the methods below
     this.title = 'MACBOOK AIR · PULSE';
-    this.logo = '\uF8FF'; // the apple of the system font
   }
   setFormFactor() {} // there is only one
 
   spots() { return { ...SPOTS, cpu: [-1.10, -0.60, 1.32, 0.66], disk: SPOTS.ssd, net: SPOTS.wifi }; }
 
   buildBody(k) {
-    k.mat.body.color.set(0x8d969f); k.mat.body.roughness = 0.42; // silver aluminium
+    matt(k.mat.body).roughness = 0.50; k.mat.body.envMapIntensity = 0.60; // it lies under the lights
+    this.cover = matt(k.mat.body.clone()); // the lid stands away from them
+    this.cover.roughness = 0.38; this.cover.envMapIntensity = 1.25;
+    this.setFinish('starlight');
     k.mat.foil.color.set(0x171b21); k.mat.foil.metalness = 0.25;
-    k.box('body', W + 0.3, 0.26, D + 0.3, 0, 0, 0, 0.12);
-    for (const s of [-1, 1]) { k.box('body', 0.05, 0.035, D + 0.1, s * (W / 2 + 0.035), Y - 0.012, 0, 0.012); k.box('body', W + 0.1, 0.035, 0.05, 0, Y - 0.012, s * (D / 2 + 0.035), 0.012); }
+    k.add('body', base());
+    const low = CASE.top - CASE.thick, side = CASE.w / 2, y = low + CASE.thick / 2;
+    for (const x of [-1, 1]) for (const z of [-1, 1]) k.can('rubber', 0.15, low, x * 2.75, 0, z * 1.8, 28, 0.17); // the feet
     // sockets: MagSafe and two USB-C on the left, headphones on the right
     this.sockets = {};
-    for (const [id, w, h] of [['magsafe', 0.30, 0.075], ['usb1', 0.21, 0.075], ['usb2', 0.21, 0.075]]) {
-      const [x, z, sw, sd] = SPOTS[id], out = -(W / 2 + 0.146);
-      k.box('steel', 0.02, h + 0.03, w + 0.03, out, 0.13 - (h + 0.03) / 2, z, 0.008); k.box('rubber', 0.024, h, w, out - 0.003, 0.13 - h / 2, z, 0.01);
-      if (id === 'magsafe') for (let i = 0; i < 5; i++) k.box('gold', 0.03, 0.022, 0.022, out - 0.004, 0.119, z + (i - 2) * 0.045); else k.box('steel', 0.03, 0.016, w * 0.62, out - 0.004, 0.122, z);
+    for (const [id, w, h] of [['magsafe', 0.30, 0.064], ['usb1', 0.176, 0.062], ['usb2', 0.176, 0.062]]) {
+      const [x, z, sw, sd] = SPOTS[id], hole = (mat, a, b, by) => k.add(mat, plate(a, b, b / 2).rotateY(-Math.PI / 2), -side - by, y, z);
+      hole('steel', w + 0.018, h + 0.018, 0.001); hole('rubber', w, h, 0.004);
+      if (id === 'magsafe') for (let i = 0; i < 5; i++) k.box('gold', 0.006, 0.022, 0.022, -side - 0.005, y - 0.011, z + (i - 2) * 0.042); else k.box('steel', 0.006, 0.014, w * 0.62, -side - 0.005, y - 0.007, z);
       k.box('steel', sw, 0.10, sd, x, Y, z, 0.02); k.box('dark', sw * 0.5, 0.004, sd * 0.7, x, Y + 0.099, z);
       for (let i = 0; i < 6; i++) k.box('gold', 0.05, 0.012, 0.016, x + sw / 2 + 0.01, Y, z + mid(i, 6) * sd / 7);
       this.sockets[id] = this.lamp(0.04, 0.016, sd * 0.5, x + 0.04, Y + 0.102, z);
     }
-    k.box('rubber', 0.02, 0.08, 0.08, W / 2 + 0.149, 0.09, -1.7, 0.03);
+    for (const [mat, r, by] of [['steel', 0.044, 0.001], ['rubber', 0.035, 0.004]]) k.add(mat, new THREE.CircleGeometry(r, 24).rotateY(Math.PI / 2), side + by, y, -1.7);
     for (const [x, z] of SCREWS) k.screw(x, Y, z, 0.05);
   }
 
@@ -240,13 +244,46 @@ export class MacBook extends Laptop {
 
   buildScreen(k) {
     super.buildScreen(k);
-    this.hingesGroup.clear(); // one long hinge, hidden behind the case
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 4.9, 24).rotateZ(Math.PI / 2), k.mat.dark);
-    bar.position.set(0, 0.02, 0);
-    const notch = new THREE.Mesh(new RoundedBoxGeometry(0.52, 0.17, 0.012, 2, 0.006), k.mat.rubber);
-    notch.position.set(0, this.lidBox.max.y - 0.185, 0.064);
-    this.hingesGroup.add(bar);
-    this.lid.add(notch);
+    const { lid: top, panel } = this, { dark, rubber, die } = k.mat, body = this.cover, z = CASE.thick / 2 + 0.006, mid = LID.h / 2 + SCREEN.up;
+    for (const m of [...top.children]) if (m !== panel) { top.remove(m); m.geometry?.dispose(); }
+    top.position.set(0, LID.y, LID.z);
+    top.rotation.x = LID.tilt;
+    const add = (geo, mat, x, y, at) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, at); top.add(m); return m; };
+    add(lid(), body, 0, 0, 0);
+    const black = new THREE.MeshBasicMaterial({ color: 0x020305 });
+    add(plate(CASE.w - 0.07, LID.h - 0.07, CASE.r - 0.035), black, 0, LID.h / 2, z);
+    panel.geometry.dispose();
+    panel.geometry = plate(SCREEN.w, SCREEN.h, SCREEN.r, 0.04);
+    panel.position.set(0, mid, z + 0.006);
+    const high = mid + SCREEN.h / 2;
+    add(plate(0.74, 0.18, 0.005, 0.06), black, 0, high - 0.085, z + 0.012); // the notch with the camera
+    add(new THREE.CircleGeometry(0.026, 20), die, 0, high - 0.075, z + 0.017);
+    this.polish = body.clone();
+    this.polish.roughness = 0.14;
+    add(mark(), this.polish, 0, LID.h / 2, -CASE.thick / 2 - 0.004);
+    this.setFinish(this.finish);
+    add(new THREE.CylinderGeometry(0.052, 0.052, 5.5, 20).rotateZ(Math.PI / 2), dark, 0, -0.012, -0.012); // one long hinge
+    for (const x of [-1, 1]) add(new THREE.CylinderGeometry(0.054, 0.054, 0.03, 20).rotateZ(Math.PI / 2), rubber, x * 2.75, -0.012, -0.012);
+    this.lidBox.set(new THREE.Vector3(-CASE.w / 2, 0, -CASE.thick / 2), new THREE.Vector3(CASE.w / 2, LID.h, CASE.thick / 2));
+    this.text.height = Math.round(this.text.width * SCREEN.h / SCREEN.w);
+    this.lift = 134;
+    this.deck = deck();
+    this.group.add(this.deck);
+  }
+
+  // the colour of the aluminium
+  setFinish(id) {
+    this.finish = id in FINISHES ? id : 'starlight';
+    const c = this.kit.mat.body.color.set(FINISHES[this.finish][0]);
+    this.cover.color.copy(c);
+    this.polish?.color.copy(c).multiplyScalar(this.finish === 'midnight' ? 1.9 : 0.72);
+  }
+
+  // The keyboard makes room when the camera comes close.
+  see(cam) {
+    const on = present(cam);
+    this.deck.visible = on > 0.01;
+    for (const m of this.deck.children) m.material.opacity = on;
   }
 
   set(s) {

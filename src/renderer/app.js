@@ -35,7 +35,7 @@ async function main() {
     stage.laptop.setIconImage(path, url);
   };
   init.icons.forEach(addIcon);
-  stage.setMode(state.mode); stage.morph = 1;
+  stage.setMode(state.mode); stage.setFinish(state.finish); stage.morph = 1;
   calm();
   hud.setState(state);
   if (!state.seenHelp) hud.help();
@@ -45,7 +45,7 @@ async function main() {
   resize();
 
   pulse.on('icon', addIcon);
-  pulse.on('state', st => { state = st; stage.setMode(st.mode); calm(); hud.setState(st); });
+  pulse.on('state', st => { state = st; stage.setMode(st.mode); stage.setFinish(st.finish); calm(); hud.setState(st); });
   pulse.on('notice', text => hud.notice(text));
   pulse.on('stress', st => hud.setStress(st));
   pulse.on('snapshot', s => {

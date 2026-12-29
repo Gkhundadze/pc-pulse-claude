@@ -650,6 +650,8 @@ export class Laptop {
     const fgApp = apps.find(a => a.fg) ?? apps[0] ?? { id: 'browser', title: title || 'PC Pulse', sub: label, color: '#42acd2', cpu: load };
     const bgApp = apps.find(a => a !== fgApp) ?? null;
 
+    x.save();
+    x.translate(0, this.lift ?? 0); // a taller screen has room above the windows
     // 1. Optional background cascaded window (gives authentic multi-window desktop depth!)
     if (bgApp) {
       const bc = bgApp.color || hexOf(bgApp.id || 'bg');
@@ -778,6 +780,7 @@ export class Laptop {
       x.fillText(clipText(footerTxt, sw - 64), sx + 34, sy + sh - 35);
     }
 
+    x.restore();
     // 4. Bottom Glass Desktop Taskbar / Dock
     const dy = H2 - 74, dh = 58;
     card(38, dy, W2 - 76, dh, 18, 'rgba(8, 19, 31, 0.92)', 'rgba(66, 126, 158, 0.5)', 1.8);
