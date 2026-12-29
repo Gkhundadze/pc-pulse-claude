@@ -126,8 +126,8 @@ export class Hud {
 
     // Hardware Temperature gauges (in-place updated, zero flicker)
     this.tempRows = {};
-    const tempTargets = { cpu: { type: 'part', id: 'cpu' }, gpu: { type: 'part', id: 'gpu' }, disk: { type: 'part', id: 'disk' }, board: { type: 'bit', id: 'chipset', of: null } };
-    const sensorRows = ['cpu', 'gpu', 'disk', 'board'].map(k => {
+    const tempTargets = { cpu: { type: 'part', id: 'cpu' }, gpu: { type: 'part', id: 'gpu' }, disk: { type: 'part', id: 'disk' }, board: { type: 'bit', id: 'chipset', of: null }, chip: { type: 'part', id: 'cpu' }, battery: { type: 'bit', id: 'battery', of: null } };
+    const sensorRows = ['chip', 'cpu', 'gpu', 'disk', 'board', 'battery'].map(k => {
       const valEl = h('b', { class: 't-val' }, '– °C');
       const barEl = h('i', {});
       const row = h('button', { class: 'temp-row cool', onclick: () => this.select(tempTargets[k]) },
@@ -136,6 +136,7 @@ export class Hud {
         valEl,
         h('div', { class: 't-track' }, barEl),
       );
+      row.hidden = k === 'chip' || k === 'battery';
       this.tempRows[k] = { row, valEl, barEl };
       return row;
     });
@@ -248,9 +249,14 @@ export class Hud {
     }
     this.stressLiveCard.hidden = false;
     this.stressStatusTitle.textContent = T.stressRunning(T.stressBtns[st.kind] ?? st.kind, st.leftSec ?? 0);
+    this.stressScoreEl.parentElement.classList.toggle('two', st.kind === 'disk');
+    if (st.kind === 'disk') { // writing and reading are two different speeds
+      const mb = v => (v > 0 ? `${Math.round(v)}` : '…');
+      this.stressScoreEl.textContent = T.diskScore(mb(st.write), mb(st.read), st.cached);
+    }
     const rate = st.kind === 'gpu' ? this.stage.gpuStress.opsPerSec : (st.rate ?? 0);
     const unit = st.kind === 'gpu' ? 'Gops/s' : (st.unit ?? '');
-    this.stressScoreEl.textContent = rate > 0.05 ? `${rate.toFixed(1)} ${unit}` : '…';
+    if (st.kind !== 'disk') this.stressScoreEl.textContent = rate > 0.05 ? `${rate.toFixed(1)} ${unit}` : '…';
     this.stressFillEl.style.transform = `scaleX(${Math.max(0.03, Math.min(1, st.progress ?? 0)).toFixed(3)})`;
   }
 
@@ -286,7 +292,9 @@ export class Hud {
   setState(st) {
     if (st.lang !== LANG) { setLang(st.lang); this.build(); if (this.s) this.set({ ...this.s, story: [] }, true); }
     const [text, btn] = $('exact').children;
-    text.textContent = st.exact === 'on' ? T.exactOn : T.exactOff;
+    this.mac = st.platform === 'darwin';
+    btn.hidden = this.mac; // macOS counts every byte without a special mode
+    text.textContent = this.mac ? this.exactText(this.s) : st.exact === 'on' ? T.exactOn : T.exactOff;
     btn.textContent = T.exactBtn[st.exact];
     btn.disabled = st.exact === 'starting';
     this.btn.display.hidden = st.displays < 2;
@@ -296,6 +304,8 @@ export class Hud {
     else if (this.st && this.st.chill !== st.chill) this.hello(...(st.chill ? T.chillOn : T.chillOff));
     this.st = st;
   }
+
+  exactText(s) { return !s ? '' : s.exact ? T.exactMac : T.exactLost; }
 
   hello(title, text) {
     const e = $('hello');
@@ -323,6 +333,7 @@ export class Hud {
     if ($('health').className !== s.health.level) $('health').className = s.health.level;
 
     this.updateTemps(s);
+    if (this.mac) { const p = $('exact').firstElementChild, v = this.exactText(s); if (p.textContent !== v) p.textContent = v; }
 
     for (const [k, f] of Object.entries(LEGEND)) {
       const [v, on] = f(s);
@@ -363,7 +374,7 @@ export class Hud {
 
   updateTemps(s) {
     const tp = s.temps;
-    const vals = {
+    const vals = s.host?.os === 'mac' ? Object.fromEntries(Object.keys(this.tempRows).map(k => [k, [tp?.[k] ?? null, true]])) : { // a Mac shows its sensors or nothing
       cpu: [tp?.cpu ?? (40 + s.cpu.total * 0.45), !!tp?.cpuReal],
       gpu: [s.gpu?.temp ?? tp?.gpu ?? (38 + (s.gpu?.util ?? 0) * 0.42), !!(s.gpu?.temp || tp?.gpuReal)],
       disk: [tp?.disk ?? (36 + s.disk.active * 0.2), !!tp?.diskReal],
@@ -373,6 +384,8 @@ export class Hud {
     for (const [k, [c, real]] of Object.entries(vals)) {
       const r = this.tempRows[k];
       if (!r) continue;
+      r.row.hidden = c === null;
+      if (c === null) continue;
       if (!real) anyApprox = true;
       const txt = `${real ? '' : '≈ '}${Math.round(c)}°C`;
       if (r.valEl.textContent !== txt) r.valEl.textContent = txt;
@@ -742,7 +755,7 @@ export class Hud {
           hostsHead: h('h4', {}, T.talks), hostsList: h('ul', { class: 'list' }),
           wayWrap: h('div', {}),
           newsHead: h('h4', {}, T.news), newsList: h('ul', { class: 'list news' }),
-          svcHead: h('h4', {}, T.services), svcNote: h('p', { class: 'note' }),
+          svcHead: h('h4', {}, T.services), svcNote: h('p', { class: 'note' }), partList: h('ul', { class: 'list' }),
           footNote: h('p', { class: 'note' }),
         };
         const kv = (i, name, vNode) => [icon(i), h('span', {}, name), vNode];
@@ -757,7 +770,7 @@ export class Hud {
           refs.hostsHead, refs.hostsList,
           refs.wayWrap,
           refs.newsHead, refs.newsList,
-          refs.svcHead, refs.svcNote,
+          refs.svcHead, refs.svcNote, refs.partList,
           refs.footNote,
         );
         if (curWay) refs.wayWrap.replaceChildren(...this.timeline(curWay));
@@ -792,7 +805,10 @@ export class Hud {
           e => { const d = new Date(e.at); return h('li', {}, icon(e.type === 'ram' ? 'hex' : e.type), h('span', {}, e.text[LANG]), h('time', {}, `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)); },
           () => {});
       }
-      r.svcHead.hidden = r.svcNote.hidden = !a.services;
+      r.svcHead.hidden = !a.services && !a.parts;
+      r.svcNote.hidden = !a.services;
+      r.partList.hidden = !a.parts;
+      if (a.parts) syncList(r.partList, a.parts, p => p[0], p => h('li', {}, h('span', {}, p[0], h('small', {}, p[1]))), () => {});
       if (a.services) r.svcNote.textContent = a.services.join(', ');
       r.footNote.textContent = `${T.processes(a.count)}${a.path ? `. ${a.path}` : ''}`;
       return;
@@ -876,7 +892,7 @@ export class Hud {
       const facts = {
         cpu: () => [
           ...kv('cpu', k.load, T.pct(s.cpu.total)),
-          ...kv('cpu', k.speed, T.ghz((s.cpu.mhz / 1000).toFixed(1))),
+          ...(s.cpu.mhz ? kv('cpu', k.speed, T.ghz((s.cpu.mhz / 1000).toFixed(1))) : []),
           ...(cpuT ? kv('temp', k.temp, `${s.temps?.cpuReal ? '' : '≈ '}${Math.round(cpuT)}°C`) : []),
         ],
         ram: () => [...kv('ram', k.used, T.bytes(s.mem.used)), ...kv('ram', k.free, T.bytes(s.mem.total - s.mem.used))],

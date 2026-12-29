@@ -1,0 +1,89 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { execFileSync, spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+const { MAC_APPS, MAC_GROUP, MAC_ID, MAC_PARTS, APPS } = require('../src/main/catalog');
+const { Geo } = require('../src/main/geo');
+const { Model } = require('../src/main/model');
+const { StressRunner } = require('../src/main/stress');
+
+const geo = new Geo(path.join(__dirname, '..', 'build', 'geo'));
+const tick = o => ({
+  type: 'tick', dt: 0.5, cpu: { total: 10, mhz: 0, cores: [10] }, mem: { total: 16e9, used: 8e9 }, disk: { read: 100, write: 0, active: 0, drives: [] },
+  net: { down: 0, up: 0, pktIn: 0, pktOut: 0, name: null, kind: null, cards: [] }, gpu: null, uptime: 1, fg: -1, idle: 9999, conns: [], udp: [], ...o,
+});
+const CHROME = '/Applications/Google Chrome.app', SAFARI = '/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app', WEBKIT = '/System/Library/Frameworks/WebKit.framework/com.apple.WebKit.WebContent';
+const ITEMS = [
+  { pid: 0, ppid: 0, name: 'kernel_task', path: null, system: true },
+  { pid: 10, ppid: 1, name: 'Google Chrome', path: `${CHROME}/Contents/MacOS/Google Chrome`, app: 'com.google.Chrome', appPath: CHROME, desc: 'Google Chrome', system: false },
+  { pid: 11, ppid: 10, name: 'Google Chrome Helper', path: `${CHROME}/Contents/Frameworks/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper`, app: 'com.google.Chrome', appPath: CHROME, desc: 'Google Chrome', system: false },
+  { pid: 20, ppid: 1, name: 'Safari', path: `${SAFARI}/Contents/MacOS/Safari`, app: 'com.apple.Safari', appPath: SAFARI, desc: 'Safari', system: false },
+  { pid: 21, ppid: 1, name: 'com.apple.WebKit.WebContent', path: WEBKIT, app: 'com.apple.Safari', appPath: SAFARI, desc: 'Safari', system: true },
+  { pid: 22, ppid: 1, name: 'com.apple.WebKit.WebContent', path: WEBKIT, app: 'com.apple.mail', appPath: '/System/Applications/Mail.app', desc: 'Mail', system: true },
+  { pid: 30, ppid: 1, name: 'WindowServer', path: '/System/Library/WindowServer', system: true },
+  { pid: 40, ppid: 5, name: 'node', path: '/opt/homebrew/bin/node', app: 'com.apple.Terminal', appPath: '/System/Applications/Utilities/Terminal.app', desc: 'Terminal', system: false },
+  { pid: 50, ppid: 1, name: 'My Tool', path: '/Applications/My.app/Contents/MacOS/My Tool', app: 'org.me.Tool', appPath: '/Applications/My.app', desc: '\u200eMy Tool', system: false },
+  { pid: 900, ppid: 1, name: 'Electron', path: '/x/Electron.app/Contents/MacOS/Electron', app: 'com.github.Electron', appPath: '/x/Electron.app', desc: 'Electron', system: false },
+  { pid: 901, ppid: 900, name: 'pulse-collector', path: '/x/build/pulse-collector', system: false }, { pid: 902, ppid: 901, name: 'nettop', path: '/usr/bin/nettop', system: true },
+  { pid: 903, ppid: 1, name: 'MTLCompilerService', path: '/System/Library/MTLCompilerService', for: 900, app: 'com.github.Electron', appPath: '/x/Electron.app', desc: 'Electron', system: true },
+];
+const model = () => { const m = new Model({ geo, selfPid: 900, mac: true }); m.ingest({ type: 'procinfo', items: ITEMS.map(p => ({ app: null, appPath: null, desc: null, ...p })) }); return m; };
+const procs = ITEMS.map(p => [p.pid, 1, 100, p.pid === 900 ? 100 : 0, 0, 0, 0, 0.1]);
+
+test('Mac: one program is one figure, also when its helpers belong to the system', () => {
+  const s = model().snapshot(tick({ procs })), count = Object.fromEntries([...s.groups].map(([id, g]) => [id, g.pids.length]));
+  assert.deepEqual(count, { windows: 2, chrome: 2, 'com.apple.safari': 2, 'com.apple.mail': 1, node: 1, 'org.me.tool': 1, self: 4 });
+  const app = id => s.apps.find(a => a.id === id);
+  assert.equal(app('windows').title, 'macOS');
+  assert.equal(app('org.me.tool').title, 'My Tool'); // without the invisible mark some programs carry in their name
+  assert.equal(app('chrome').path, CHROME);
+  assert.deepEqual(app('windows').parts.map(p => p[0]), ['kernel_task', 'WindowServer']);
+  assert.equal(app('self').read, 100); // the disk test of the app itself is real disk use
+});
+
+test('Mac: every description exists in both languages and does not speak of Windows', () => {
+  for (const id of Object.values(MAC_ID)) assert.ok(APPS[id], id);
+  for (const [id, a] of [...Object.entries(MAC_APPS), ['group', MAC_GROUP]]) {
+    assert.match(a.what.ka, /[ა-ჰ]/, id);
+    assert.doesNotMatch(a.what.en + a.title.en, /[ა-ჰ]/, id);
+    assert.doesNotMatch(JSON.stringify(a), /Windows/, id);
+  }
+  for (const [name, [ka, en]] of Object.entries(MAC_PARTS)) { assert.ok(ka && en, name); assert.doesNotMatch(en, /[ა-ჰ]|Windows/, name); }
+});
+
+test('stress: the disk is written and read at two separate speeds, and no file is left behind', async () => {
+  const run = async helper => {
+    const r = new StressRunner(() => {}, helper);
+    r.start('disk');
+    let s;
+    for (let i = 0; i < 80 && !(s?.write > 0 && s.read > 0); i++) { await new Promise(f => setTimeout(f, 100)); s = r.status(); }
+    r.stop(false);
+    assert.ok(s.write > 0 && s.read > 0, JSON.stringify(s));
+    assert.equal(s.cached, !helper);
+    assert.equal(fs.existsSync(r.scratchFile), false);
+    return s;
+  };
+  console.log('worker', await run(null));
+  if (process.platform === 'darwin') console.log('collector', await run(path.join(__dirname, '..', 'build', 'pulse-collector')));
+});
+
+test('collector on this Mac speaks the language of the app', { skip: process.platform !== 'darwin' }, async () => {
+  const child = spawn(path.join(__dirname, '..', 'build', 'pulse-collector'), [], { stdio: ['pipe', 'pipe', 'ignore'] }), m = new Model({ geo, selfPid: 1e9, mac: true });
+  let text = '', last;
+  child.stdout.setEncoding('utf8').on('data', d => { text += d; });
+  await new Promise(f => setTimeout(f, 5000));
+  child.stdin.end();
+  await new Promise(f => child.on('exit', f));
+  for (const line of text.trim().split('\n')) { const x = JSON.parse(line); m.ingest(x); if (x.type === 'tick') { last = x; m.snapshot(x); } }
+  const s = m.snapshot(last);
+  assert.equal(s.exact, true);
+  assert.equal(s.cpu.cores.length, os.cpus().length);
+  assert.ok(s.groups.get('windows').pids.length > 50);
+  assert.ok(last.procs.some(p => p[7] > 0) && last.power.cpu > 0, 'watts');
+  const sum = last.procs.reduce((v, p) => v + p[1], 0);
+  assert.ok(Math.abs(sum - last.cpu.total) < 8, `${sum} ${last.cpu.total}`);
+  assert.equal(execFileSync('ps', ['-axo', 'ppid=,comm='], { encoding: 'utf8' }).split('\n').some(l => l.trim().startsWith(`${child.pid} `)), false); // nettop is gone too
+});

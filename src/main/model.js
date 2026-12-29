@@ -1,7 +1,7 @@
 'use strict';
 const { isPrivate } = require('./geo');
 const { Paths } = require('./paths');
-const { APPS, FOLLOW_PARENT, ALIAS, WINDOWS_GROUP, SELF_GROUP, both, unknown } = require('./catalog');
+const { APPS, FOLLOW_PARENT, ALIAS, WINDOWS_GROUP, SELF_GROUP, MAC_ID, MAC_APPS, MAC_PARTS, MAC_GROUP, both, unknown } = require('./catalog');
 
 const LOCAL = { ka: 'შენი სახლის ქსელი', en: 'Your home network' };
 
@@ -12,10 +12,12 @@ const KB = 1024, MB = KB * KB;
 
 // Turns raw collector ticks (hundreds of processes) into the handful of things a person can follow.
 class Model {
-  constructor({ geo, selfPid, ask = () => {}, resolve = async () => [] }) {
+  constructor({ geo, selfPid, mac = false, ask = () => {}, resolve = async () => [] }) {
     this.geo = geo;
     this.paths = new Paths({ geo, ask, resolve }); // the stations between the provider and the servers
     this.selfPid = selfPid;
+    this.mac = mac;
+    this.system = mac ? MAC_GROUP : WINDOWS_GROUP; // its id is 'windows' on both, the screen knows it by that name
     this.info = new Map();      // pid -> {name, ppid, path, desc, company}
     this.services = new Map();  // pid -> [display names]
     this.dns = new Map();
@@ -58,7 +60,8 @@ class Model {
 
   groupOf(pid, depth = 0) {
     const p = this.info.get(pid) ?? this.past.get(pid)?.p;
-    if (!p) return { id: 'windows', def: WINDOWS_GROUP };
+    if (!p) return { id: 'windows', def: this.system };
+    if (this.mac) return this.macGroupOf(pid, p);
     if (pid === this.selfPid || p.ppid === this.selfPid) return { id: 'self', def: SELF_GROUP };
     let base = p.name.toLowerCase().replace(/\.exe$/, '');
     if (FOLLOW_PARENT.has(base) && depth < 3 && p.ppid > 4 && this.info.has(p.ppid) && p.ppid !== pid) return this.groupOf(p.ppid, depth + 1);
@@ -67,6 +70,19 @@ class Model {
     if (!p.path || /^[a-z]:\\windows\\/i.test(p.path)) return { id: 'windows', def: WINDOWS_GROUP };
     const title = (p.desc || p.product || p.name.replace(/\.exe$/i, '')).trim().slice(0, 28);
     return { id: base, def: { title: both(title), kind: 'app', what: unknown(p.company?.trim()) } };
+  }
+
+  // On a Mac the collector already knows which program a process works for.
+  macGroupOf(pid, p) {
+    for (let q = p, id = pid, i = 0; q && i < 6; id = q.ppid, q = this.info.get(id), i++) if (id === this.selfPid || q.for === this.selfPid) return { id: 'self', def: SELF_GROUP };
+    const base = p.name.toLowerCase(), own = !p.system && !(p.appPath && p.path?.startsWith(`${p.appPath}/`)) && APPS[ALIAS[base] ?? base];
+    if (own) return { id: ALIAS[base] ?? base, def: own }; // a known tool stays itself, whichever window it was started from
+    if (p.app || p.appPath) {
+      const app = (p.app ?? p.appPath).toLowerCase(), id = MAC_ID[app] ?? app, title = (p.desc ?? p.name).replace(/[\u200e\u200f]/g, '').trim().slice(0, 28);
+      return { id, def: MAC_APPS[id] ?? APPS[id] ?? { title: both(title), kind: 'app', what: unknown() } };
+    }
+    if (p.system || !p.path) return { id: 'windows', def: this.system };
+    return { id: base, def: { title: both(p.name.slice(0, 28)), kind: 'app', what: unknown() } };
   }
 
   snapshot(t) {
@@ -91,10 +107,10 @@ class Model {
       const x = get(pid);
       x.pids.push(pid);
       x.cpu += cpu; x.ram += ws; x.gpu += gpu;
-      if (!exact?.disk && x.id !== 'self') { // this app keeps no files; its counters are only pipes between its own parts
+      if (!exact?.disk && (this.mac || x.id !== 'self')) { // this app keeps no files; its counters are only pipes between its own parts
         x.read += r; x.write += w; ioR += r; ioW += w; }
       if (pid === t.fg) x.fg = true;
-      stars.push([pid, this.info.get(pid)?.name ?? 'Windows', Math.round(cpu * 10) / 10]);
+      stars.push([pid, this.info.get(pid)?.name ?? this.system.title.en, Math.round(cpu * 10) / 10]);
     }
     for (const pid of this.info.keys()) if (!live.has(pid)) { this.past.set(pid, { p: this.info.get(pid), at: this.ticks }); this.info.delete(pid); this.baseline.delete(pid); }
     for (const [pid, o] of this.past) if (live.has(pid) || this.ticks - o.at > 3) this.past.delete(pid);
@@ -223,15 +239,23 @@ class Model {
       if (!id) return [];
       const x = byId.get(id);
       const hosts = [...x.hosts.values()].sort((a, b) => b.down + b.up - a.down - a.up);
-      const services = x.id === 'windows' ? [...new Set(x.pids.flatMap(p => this.services.get(p) ?? []))].slice(0, 60) : null;
-      return [{ ...x, hosts, slot, services, path: this.pathOf(x), count: x.pids.length, pids: undefined }];
+      const parts = this.mac && x.id === 'windows' ? this.partsOf(x.pids) : null;
+      const services = x.id === 'windows' && !this.mac ? [...new Set(x.pids.flatMap(p => this.services.get(p) ?? []))].slice(0, 60) : null;
+      return [{ ...x, hosts, slot, services, parts, path: this.pathOf(x), count: x.pids.length, pids: undefined }];
     });
+  }
+
+  // What the best known parts of macOS do, those that are running now.
+  partsOf(pids) {
+    const here = new Set(pids.map(p => this.info.get(p)?.name));
+    return Object.entries(MAC_PARTS).filter(([name]) => here.has(name)).map(([name, [ka, en]]) => [name, this.lang === 'ka' ? ka : en]);
   }
 
   seat(i, x) { this.slots[i] = x.id; this.groups.get(x.id).since = this.ticks; }
 
   pathOf(x) {
     if (x.id === 'windows' || x.id === 'self') return null;
+    if (this.mac) for (const pid of x.pids) if (this.info.get(pid)?.appPath) return this.info.get(pid).appPath; // the bundle has the icon
     for (const pid of x.pids) {
       const p = this.info.get(pid);
       if (p?.path && p.name.toLowerCase().replace(/\.exe$/, '') === x.id) return p.path;

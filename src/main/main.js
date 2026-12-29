@@ -12,6 +12,7 @@ const { StressRunner } = require('./stress');
 const root = path.resolve(__dirname, '..', '..');
 const nativeDir = app.isPackaged ? process.resourcesPath : path.join(root, 'build');
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
+const MAC = process.platform === 'darwin';
 const MODES = ['road', 'galaxy', 'circuit'];
 const defaults = { displayId: null, seenHelp: 0, lang: 'ka', mode: 'road', chill: false, trace: true };
 
@@ -52,7 +53,7 @@ function place() {
 
 function state() {
   return {
-    lang: settings.lang, mode: MODES.includes(settings.mode) ? settings.mode : 'road', chill: settings.chill === true, trace: settings.trace !== false, seenHelp: settings.seenHelp === HELP_VERSION, exact: collector.exactState, fullscreen: win?.isFullScreen() ?? true,
+    platform: process.platform, lang: settings.lang, mode: MODES.includes(settings.mode) ? settings.mode : 'road', chill: settings.chill === true, trace: settings.trace !== false, seenHelp: settings.seenHelp === HELP_VERSION, exact: collector.exactState, fullscreen: win?.isFullScreen() ?? true,
     autostart: app.getLoginItemSettings().openAtLogin, displays: screen.getAllDisplays().length,
   };
 }
@@ -100,7 +101,7 @@ function buildTray() {
     { label: t.hide, click: () => win.hide() },
     { type: 'separator' },
     { label: t.screen, submenu: screen.getAllDisplays().map((d, i) => ({ label: `${i + 1}: ${d.size.width}×${d.size.height}${d.id === screen.getPrimaryDisplay().id ? ` (${t.main})` : ''}`, type: 'radio', checked: d.id === cur, click: () => { save({ displayId: d.id }); place(); } })) },
-    { label: t.exact, type: 'checkbox', checked: collector.exactState === 'on', enabled: collector.exactState !== 'starting', click: actions.exact },
+    ...(MAC ? [] : [{ label: t.exact, type: 'checkbox', checked: collector.exactState === 'on', enabled: collector.exactState !== 'starting', click: actions.exact }]),
     { label: t.anim, submenu: MODES.map(m => ({ label: t.modes[m], type: 'radio', checked: state().mode === m, click: actions[`mode:${m}`] })) },
     { label: t.chill, type: 'checkbox', checked: settings.chill === true, click: actions.chill },
     { label: t.trace, type: 'checkbox', checked: settings.trace !== false, click: () => { save({ trace: settings.trace === false }); model.paths.enabled = settings.trace; } },
@@ -135,13 +136,13 @@ function start() {
   settings = loadSettings();
   geo = new Geo(path.join(nativeDir, 'geo'));
   const names = new Resolver({ timeout: 1500, tries: 2 }); // routers carry their city in their names
-  model = new Model({ geo, selfPid: process.pid, ask: ip => collector.requestTrace(ip), resolve: ip => names.reverse(ip) });
+  model = new Model({ geo, selfPid: process.pid, mac: MAC, ask: ip => collector.requestTrace(ip), resolve: ip => names.reverse(ip) });
   model.paths.enabled = settings.trace !== false;
   model.lang = settings.lang;
   model.region = app.getLocaleCountryCode() || null;
   narrator = new Narrator();
-  stress = new StressRunner(st => tell('stress', st));
-  collector = new Collector(path.join(nativeDir, 'pulse-collector.exe'));
+  stress = new StressRunner(st => tell('stress', st), MAC ? path.join(nativeDir, 'pulse-collector') : null);
+  collector = new Collector(path.join(nativeDir, MAC ? 'pulse-collector' : 'pulse-collector.exe'));
   collector.on('message', onMessage);
   collector.on('exact-state', pushState);
   collector.on('exact-error', text => tell('notice', STR[settings.lang].errors[text.split(':')[0]] + (text.split(':')[1] ?? '')));
