@@ -1,10 +1,7 @@
 import * as THREE from 'three';
+import { MAC } from '../i18n.js';
+import { MacPicture, Picture } from './picture.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLOW, RGB } from '../palette.js';
 import { Backdrop } from './backdrop.js';
@@ -116,23 +113,7 @@ export class Stage {
     hidden(new THREE.TubeGeometry(new THREE.CubicBezierCurve3(this.net.plugged, ...this.net.path.slice(1)), 40, 0.2, 6), 'cable');
     this.threads.hubs.isp.group.add(hidden(new THREE.BoxGeometry(2, 1.3, 1), 'provider'));
 
-    this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), 0.5, 0.62, 0.72));
-    this.composer.addPass(new OutputPass());
-    this.grade = new ShaderPass({
-      uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uIn: { value: 0 } },
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: /* glsl */`
-        uniform sampler2D tDiffuse; uniform float uTime, uIn; varying vec2 vUv;
-        float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime) * 43758.5453); }
-        void main(){ vec2 q = vUv - .5; float r = dot(q, q);
-          vec3 c = texture2D(tDiffuse, vUv).rgb;
-          c *= 1. - smoothstep(.18, .75, r * 1.25) * .6;
-          c += (h(gl_FragCoord.xy) - .5) * .014;                  // dither: no banding in dark gradients
-          gl_FragColor = vec4(c * uIn, 1.); }`,
-    });
-    this.composer.addPass(this.grade);
+    this.picture = MAC ? new MacPicture(r, this.scene, this.camera, this.mirror) : new Picture(r, this.scene, this.camera);
 
     this.ray = new THREE.Raycaster();
     this.streams = new Map();
@@ -146,11 +127,10 @@ export class Stage {
 
   resize(w, h) {
     this.w = w; this.h = h;
-    const pr = Math.min(window.devicePixelRatio, 1.5) * this.quality * (this.chill ? 0.75 : 1);
+    const pr = Math.min(window.devicePixelRatio, MAC ? 1.3 : 1.5) * this.quality * (this.chill ? 0.75 : 1);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(pr);
-    this.composer.setSize(w, h);
+    this.picture.resize(w, h, pr);
     this.camera.aspect = w / h;
     this.flow.u.uAspect.value = w / h;
     this.px = h * pr;
@@ -431,8 +411,8 @@ export class Stage {
     if (t - this.pEpoch > 900) { this.flow.rebase(t - this.pEpoch); this.threads.rebase(t - this.pEpoch); this.pEpoch = t; this.fires.life.array.fill(-1e6); this.fires.life.needsUpdate = true; }
     const pt = t - this.pEpoch;
     this.intro = Math.min(1, this.intro + dt / 2.4);
-    this.grade.uniforms.uIn.value = Math.min(1, this.intro * 1.6);
-    this.grade.uniforms.uTime.value = t % 10;
+    this.picture.u.uIn.value = Math.min(1, this.intro * 1.6);
+    this.picture.u.uTime.value = t % 10;
     this.reframe(false);
     this.steer(dt);
 
@@ -478,7 +458,7 @@ export class Stage {
     this.pipes.u.uTime.value = this.disc.u.uTime.value = t;
     this.flow.u.uTime.value = this.fires.u.uTime.value = pt;
     this.flow.flush();
-    this.composer.render(dt);
+    this.picture.render(dt);
   }
 
   // ------------------------------------------------------------------ pointing and labels

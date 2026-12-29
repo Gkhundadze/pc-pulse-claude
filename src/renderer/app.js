@@ -1,6 +1,7 @@
 import { Hud } from './hud.js';
 import { T, setLang, setPlatform } from './i18n.js';
 import { dress } from './palette.js';
+import { Relief } from './relief.js';
 import { Stage } from './scene/stage.js';
 
 const pulse = window.pulse;
@@ -11,7 +12,8 @@ async function main() {
   setPlatform(init.state.platform);
   setLang(init.state.lang);
   await Promise.all(['400', '500', '600'].flatMap(w => [document.fonts.load(`${w} 20px FiraGO`, 'ა'), document.fonts.load(`${w} 20px FiraGO`, 'a1')]));
-  let state = init.state, selected = null, spot = null, last = null, eco = false, hotTicks = 0;
+  let state = init.state, selected = null, spot = null, last = null, eco = false;
+  const relief = new Relief();
   const calm = () => stage.setChill(state.chill || eco);
   const world = $('world'), stage = new Stage($('scene'), world);
   const hud = new Hud(
@@ -51,9 +53,7 @@ async function main() {
     dress(s.apps);
     stage.set(s, [T.load, T.screen(s.cpu.total)]);
     hud.set(s);
-    const gpuStressing = stage.gpuStress.active;
-    hotTicks = gpuStressing ? 0 : Math.max(-5, Math.min(5, hotTicks + ((s.gpu?.util ?? 0) > 92 ? 1 : -1)));
-    if (hotTicks === 5) eco = true; else if (hotTicks === -5 || gpuStressing) eco = false;
+    eco = relief.tick(s.gpu?.util ?? 0, performance.now(), stage.gpuStress.active);
     calm();
   });
 

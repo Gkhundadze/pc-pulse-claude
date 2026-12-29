@@ -140,3 +140,18 @@ test('collector on this Mac speaks the language of the app', { skip: process.pla
   assert.ok(Math.abs(sum - last.cpu.total) < 8, `${sum} ${last.cpu.total}`);
   assert.equal(execFileSync('ps', ['-axo', 'ppid=,comm='], { encoding: 'utf8' }).split('\n').some(l => l.trim().startsWith(`${child.pid} `)), false); // nettop is gone too
 });
+
+test('a tired graphics card: the picture stays light and does not jump back and forth', async () => {
+  const { Relief } = await import('../src/renderer/relief.js');
+  // A card that is full with the whole picture and free with the light one, two measurements a second, one hour.
+  const run = (full, light, hours = 1) => { const r = new Relief(); let on = false, turns = 0, heavy = 0; for (let i = 0; i < hours * 7200; i++) { const was = on; on = r.tick(on ? light : full(i), i * 500); turns += on !== was; heavy += !on; } return { on, turns, heavy }; };
+  const weak = run(() => 100, 74);
+  assert.ok(weak.turns <= 15, `${weak.turns} changes in an hour, it was 720`);
+  assert.ok(weak.heavy < 60, 'only short tries of the full picture');
+  assert.equal(run(() => 80, 60).turns, 0);                     // strong enough: nothing happens
+  assert.equal(run(i => (i % 4 ? 80 : 100), 60).turns, 0);      // single peaks do not count
+  const game = run(i => (i < 1200 ? 100 : 60), 60);             // something else was heavy for ten minutes
+  assert.equal(game.on, false, 'the full picture comes back');
+  const r = new Relief();
+  for (let i = 0; i < 40; i++) assert.equal(r.tick(100, i * 500, true), false); // our own stress test is no reason
+});
