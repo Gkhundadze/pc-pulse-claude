@@ -11,6 +11,8 @@ const PARTS = ['cpu', 'ram', 'gpu', 'disk', 'net', 'router', 'provider', 'cable'
 const mainCard = s => s.net.cards.find(c => c.name === s.net.name);
 const tempTone = c => (c >= 82 ? 'hot' : c >= 65 ? 'warm' : 'cool');
 
+const pressure = s => (MAC ? T.pressure[s.mem.pressure] ?? null : null); // macOS says how hard memory is; Windows has no such word
+
 const LEGEND = {
   down: s => [T.rate(s.net.down), s.net.down > 200], up: s => [T.rate(s.net.up), s.net.up > 200],
   read: s => [T.rate(s.disk.read), s.disk.read > 1000], write: s => [T.rate(s.disk.write), s.disk.write > 1000],
@@ -26,7 +28,7 @@ const METRICS = [
   { id: 'cpu', max: 100, series: [['cpu', s => s.cpu.total]], fmt: v => T.pct(v),
     say: s => T.cpuSay(s.cpu.total, s.temps?.cpu, s.temps?.cpuReal) },
   { id: 'ram', max: 100, series: [['ram', s => s.mem.used / s.mem.total * 100]], fmt: v => T.pct(v),
-    say: s => T.ramSay(T.bytes(s.mem.used), T.bytes(s.mem.total)) },
+    say: s => { const p = pressure(s); return p ? T.pressure.short(p[0], s.mem.swap > 0 ? T.bytes(s.mem.swap) : '') : T.ramSay(T.bytes(s.mem.used), T.bytes(s.mem.total)); } },
   { id: 'gpu', max: 100, series: [['gpu', s => s.gpu?.util ?? 0]], fmt: v => T.pct(v),
     say: s => {
       const gt = s.gpu?.temp ?? s.temps?.gpu;
@@ -441,6 +443,7 @@ export class Hud {
     }
     const sayTxt = o.hover !== null && i === at ? T.ago(Math.round(o.hover * 0.5)) : o.say(this.s);
     if (o.sayEl.textContent !== sayTxt) o.sayEl.textContent = sayTxt;
+    if (o.id === 'ram' && pressure(this.s)) o.sayEl.dataset.pressure = this.s.mem.pressure; else delete o.sayEl.dataset.pressure;
   }
 
   paintMetricNumbers(o) {
@@ -881,13 +884,13 @@ export class Hud {
           onclick: () => this.triggerStress(stressKind),
         }, icon('flame'), ' ', T.stressBtns[stressKind]) : null;
         const refs = this.detailRefs = {
-          kvBox: h('div', { class: 'kv' }),
+          kvBox: h('div', { class: 'kv' }), say: h('p', { class: 'note', hidden: true }),
           quickStress,
           topHead: h('h4', {}, T.top),
           topList: h('ul', { class: 'list' }),
           upNote: h('p', { class: 'note' }),
         };
-        body.replaceChildren(h('p', { class: 'what' }, what(s.cpu.cores.length)), refs.kvBox, quickStress || '', refs.topHead, refs.topList, refs.upNote);
+        body.replaceChildren(h('p', { class: 'what' }, what(s.cpu.cores.length)), refs.kvBox, refs.say, quickStress || '', refs.topHead, refs.topList, refs.upNote);
       }
       const r = this.detailRefs;
       const wifi = s.net.cards.find(c => c.kind === 'wifi'), lan = s.net.cards.find(c => c.kind === 'cable');
@@ -912,13 +915,14 @@ export class Hud {
       };
       const watts = id => (MAC && typeof s.power?.[id] === 'number' ? kv('battery', k.watts, k.w(s.power[id])) : []);
       const cpuT = s.temps?.cpu, gpuT = s.gpu?.temp ?? s.temps?.gpu, diskT = s.temps?.disk;
+      const press = pressure(s), squeeze = press ? [icon('ram'), h('span', {}, T.pressure.name), h('b', { 'data-pressure': s.mem.pressure }, press[0]), ...kv('hex', T.pressure.squeezed, T.bytes(s.mem.compressed)), ...kv('disk', T.pressure.swap, T.bytes(s.mem.swap))] : [];
       const facts = {
         cpu: () => [
           ...kv('cpu', k.load, T.pct(s.cpu.total)),
           ...(s.cpu.mhz ? kv('cpu', k.speed, T.ghz((s.cpu.mhz / 1000).toFixed(1))) : []),
           ...(cpuT ? kv('temp', k.temp, `${s.temps?.cpuReal ? '' : '≈ '}${Math.round(cpuT)}°C`) : []), ...watts('cpu'),
         ],
-        ram: () => [...kv('ram', k.used, T.bytes(s.mem.used)), ...kv('ram', k.free, T.bytes(s.mem.total - s.mem.used)), ...watts('dram')],
+        ram: () => [...kv('ram', k.used, T.bytes(s.mem.used)), ...kv('ram', k.free, T.bytes(s.mem.total - s.mem.used)), ...squeeze, ...watts('dram')],
         gpu: () => (s.gpu ? [
           ...kv('gpu', k.load, T.pct(s.gpu.util)),
           ...(gpuT ? kv('temp', k.temp, `${(s.gpu.temp || s.temps?.gpuReal) ? '' : '≈ '}${Math.round(gpuT)}°C`) : []),
@@ -940,10 +944,14 @@ export class Hud {
       if (r.kvBox.children.length === facts.length) {
         for (let i = 0; i < facts.length; i++) {
           if (r.kvBox.children[i].textContent !== facts[i].textContent) r.kvBox.children[i].textContent = facts[i].textContent;
+          if (facts[i].dataset?.pressure) r.kvBox.children[i].dataset.pressure = facts[i].dataset.pressure;
         }
       } else {
         r.kvBox.replaceChildren(...facts);
       }
+
+      r.say.hidden = !(sel.id === 'ram' && press);
+      if (!r.say.hidden) { const say = `${press[1]} ${T.pressure.about}`; if (r.say.textContent !== say) r.say.textContent = say; }
 
       const top = this.calm('top', s.top[['router', 'cable', 'provider'].includes(sel.id) ? 'net' : sel.id] ?? [], x => x.id);
       const fmt = { cpu: T.pct, gpu: T.pct, ram: T.bytes }[sel.id] ?? (v => (s.exact || sel.id === 'ram' ? '' : '≈ ') + T.rate(v));

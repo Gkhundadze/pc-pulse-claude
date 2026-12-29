@@ -8,6 +8,7 @@ const { test } = require('node:test');
 const { MAC_APPS, MAC_GROUP, MAC_ID, MAC_PARTS, APPS } = require('../src/main/catalog');
 const { Geo } = require('../src/main/geo');
 const { Model } = require('../src/main/model');
+const { Narrator } = require('../src/main/narrator');
 const { StressRunner } = require('../src/main/stress');
 
 const geo = new Geo(path.join(__dirname, '..', 'build', 'geo'));
@@ -237,4 +238,19 @@ test('MacBook: one chip with its memory beside it, every line has its place and 
   assert.ok(share[1] > share[0] && share[0] > 0);
   assert.deepEqual(m3.memoryShare({ dram: 0, cpu: 1, gpu: 1 }, 0.9, 0.9), [0, 0]);
   assert.deepEqual(m3.memoryShare(null, 0.2, 0.3), [0.2, 0.3]);
+});
+
+test('memory: a Mac listens only to its pressure, Windows keeps its percentages', () => {
+  const s = (os, share, pressure) => ({ host: { os }, cpu: { total: 5 }, mem: { total: 100, used: share, pressure }, gpu: null, disk: { drives: [] }, groups: new Map() });
+  const say = (...a) => { const n = new Narrator(), x = s(...a); return [n.notes(x).map(e => e.title.en).join(), n.health(x).title.en]; };
+  const calm = 'The computer is calm';
+  assert.deepEqual(say('mac', 99, 'normal'), ['', calm]);
+  assert.deepEqual(say('mac', 99, null), ['', calm]); // unknown is not a reason to worry anybody
+  assert.deepEqual(say('mac', 60, 'warn'), ['Memory is under pressure:', calm]);
+  assert.deepEqual(say('mac', 60, 'critical'), ['There is not enough memory,', 'There is not enough memory']);
+  for (const os of [undefined, 'windows']) {
+    assert.deepEqual(say(os, 89), ['', calm]);
+    assert.deepEqual(say(os, 91), ['Memory is filling up', calm]);
+    assert.deepEqual(say(os, 93), ['Memory is filling up', 'Memory is almost full']);
+  }
 });

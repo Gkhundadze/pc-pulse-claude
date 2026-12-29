@@ -94,7 +94,10 @@ class Narrator {
   // Things that stay true for a while. They hang in one place until they are over.
   notes(s) {
     const list = [], note = (key, type, title, text) => list.push({ key, type, title, text });
-    if (s.mem.used / s.mem.total > 0.9) note('mem', 'ram', { ka: 'მეხსიერება ივსება', en: 'Memory is filling up' }, { ka: '', en: '' });
+    if (s.host?.os === 'mac') { // a Mac fills its memory on purpose; only the pressure tells whether there is too little of it
+      if (s.mem.pressure === 'warn') note('mem', 'ram', { ka: 'მეხსიერებას უჭირს:', en: 'Memory is under pressure:' }, { ka: 'macOS ადგილს ათავისუფლებს', en: 'macOS is making room' });
+      if (s.mem.pressure === 'critical') note('mem', 'ram', { ka: 'მეხსიერება აღარ ჰყოფნის,', en: 'There is not enough memory,' }, { ka: 'ამიტომ დისკს იყენებს', en: 'so the disk is used instead' });
+    } else if (s.mem.used / s.mem.total > 0.9) note('mem', 'ram', { ka: 'მეხსიერება ივსება', en: 'Memory is filling up' }, { ka: '', en: '' });
     if (s.gpu?.temp > 84) note('gputemp', 'gpu', { ka: `ვიდეობარათი ცხელია: ${s.gpu.temp}°C`, en: `The graphics card is hot: ${s.gpu.temp}°C` }, { ka: '', en: '' });
     for (const d of s.disk.drives) if (d.free / d.total < 0.1) note(`space:${d.name}`, 'disk', { ka: `დისკი ${d.name.replace(':', '')} ივსება,`, en: `Drive ${d.name.replace(':', '')} is filling up,` }, say2(l => (l === 'ka' ? `დარჩა ${bytes(d.free, l)}` : `${bytes(d.free, l)} left`)));
     return list.slice(0, 3);
@@ -107,7 +110,9 @@ class Narrator {
     const who = l => (top && top.cpu > 3 ? (l === 'ka' ? ` ყველაზე მეტს ახლა ${top.name.ka} მუშაობს.` : ` ${top.name.en} is working the hardest right now.`) : '');
     const r = (level, ka, en, tka, ten) => ({ level, title: { ka, en }, text: { ka: tka, en: ten } });
     if (cpu > 85) return r('hot', 'კომპიუტერი ბოლომდეა დატვირთული', 'The computer is at full load', `ამიტომ შეიძლება შენელდეს.${who('ka')}`, `It may feel slow.${who('en')}`);
-    if (mem > 92) return r('hot', 'მეხსიერება თითქმის სავსეა', 'Memory is almost full', 'ზედმეტი პროგრამების დახურვა დაეხმარება.', 'Closing programs you do not need will help.');
+    if (s.host?.os === 'mac') {
+      if (s.mem.pressure === 'critical') return r('hot', 'მეხსიერება აღარ ჰყოფნის', 'There is not enough memory', 'ზედმეტი პროგრამების დახურვა დაეხმარება.', 'Closing programs you do not need will help.');
+    } else if (mem > 92) return r('hot', 'მეხსიერება თითქმის სავსეა', 'Memory is almost full', 'ზედმეტი პროგრამების დახურვა დაეხმარება.', 'Closing programs you do not need will help.');
     if (cpu > 45 || gpu > 80) return r('busy', 'კომპიუტერი აქტიურად მუშაობს', 'The computer is busy', `დატვირთულია, მაგრამ უმკლავდება.${who('ka')}`, `Working hard, but coping.${who('en')}`);
     if (cpu > 18) return r('calm', 'კომპიუტერი ჩვეულ რიტმშია', 'The computer is in its usual rhythm', `ძალების დიდი ნაწილი თავისუფალია.${who('ka')}`, `Most of its power is free.${who('en')}`);
     return r('calm', 'კომპიუტერი მშვიდადაა', 'The computer is calm', `თითქმის ისვენებს.${who('ka')}`, `Almost resting.${who('en')}`);
