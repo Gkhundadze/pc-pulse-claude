@@ -67,7 +67,7 @@ export class Board {
     const text = a.call ? T.call : news ? news.text[LANG] : a.back ? T.back : quiet ? T.idleSay : o.host ? `${T.from[k]}: ${[o.host.org, o.host.country].filter(Boolean).join(', ')}` : T.doing[k];
     const glyph = a.call ? 'live' : news ? (news.type === 'ram' ? 'hex' : news.type) : quiet ? 'pause' : k === 'ram' ? 'hex' : k;
     if (o.glyph !== glyph) { o.glyph = glyph; o.sayIcon.replaceChildren(icon(glyph)); }
-    if (o.say.textContent !== text) { o.say.textContent = text; o.btn.title = text; }
+    if (o.say.textContent !== text) { o.say.textContent = text; o.btn.title = text === T.idleSay ? T.idleWhy : text; }
     o.el.classList.toggle('news', !!news);
     if (o.fresh) { o.fresh = false; o.el.classList.remove('ping'); void o.el.offsetWidth; o.el.classList.add('ping'); }
   }

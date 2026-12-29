@@ -85,7 +85,7 @@ async function main() {
       stage.laptop.setHighlight(hoverChip);
     }
     world.className = p && p.type !== 'star' ? 'point' : '';
-    if (app) hud.tip(e.clientX, e.clientY, app.what, T.more);
+    if (app) hud.appTip(e.clientX, e.clientY, app);
     else if (p?.type === 'star') hud.tip(e.clientX, e.clientY, p.name, T.pid(p.pid));
     else if (p?.type === 'node') { const n = hud.nodes.get(p.id); if (n) hud.tip(e.clientX, e.clientY, T.roles[n.role][0], [n.org, hud.placeOf(n)].filter(Boolean).join(', ')); }
     else if (p?.type === 'space') { const sp = T.spaceObjects[p.id]; if (sp) hud.tip(e.clientX, e.clientY, sp[0], T.more); }

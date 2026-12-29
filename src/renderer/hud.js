@@ -528,6 +528,7 @@ export class Hud {
       if (l.kind !== ic) { l.kind = ic; l.s.replaceChildren(...(ic ? [icon(ic === 'ram' ? 'hex' : ic)] : []), l.t); }
       const nxt = a.call ? T.call : a.back ? T.back : quiet ? T.idle : T.act[kind](kind === 'cpu' || kind === 'gpu' ? T.pct(a[kind]) : kind === 'ram' ? `${a.ramDelta > 0 ? '+' : '−'}${T.rate(Math.abs(a.ramDelta))}` : T.rate(a[kind]));
       if (l.t.data !== nxt) l.t.data = nxt;
+      l.idle = nxt === T.idle;
       l.el.classList.toggle('dim', this.sel?.type === 'app' && this.sel.id !== a.id);
     }
     for (const [id, l] of this.labels) if (!seen.has(id)) { l.el.remove(); this.labels.delete(id); }
@@ -1098,6 +1099,9 @@ export class Hud {
         li.lastChild.textContent = c.down + c.up > 20 ? approx + T.rate(c.down + c.up) : '';
       });
   }
+
+  // Under the pointer: what the program is, and what "waiting" means when it waits.
+  appTip(x, y, a) { this.tip(x, y, a.what, this.labels.get(a.id)?.idle ? T.idleWhy : T.more); }
 
   tip(x, y, title, sub) {
     const t = $('tip');
