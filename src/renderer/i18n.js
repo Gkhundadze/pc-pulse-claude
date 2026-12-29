@@ -118,6 +118,7 @@ const ka = {
     ['modes', 'აირჩიე ანიმაცია', 'სამია: მაგისტრალი, გალაქტიკა და მიკროსქემა. გადართავ ზედა ზოლიდან ან კლავიშებით 1, 2 და 3.'],
     ['move', 'სივრცეში იმოძრავე', 'მარცხენა ღილაკით ატრიალებ, მარჯვენათი გადაადგილდები, გორგოლაჭით უახლოვდები. კლავიშები: W A S D, Q და E.'],
     ['focus', 'დააჭირე ნებისმიერ ნივთს', 'კამერა მასთან მიფრინდება და მერე ირგვლივ შემოუვლი. საწყის ხედზე Esc გაბრუნებს.']], 'გასაგებია'],
+  moveMac: 'ტრეკპადზე ორი თითით ატრიალებ, თითების გაშლით უახლოვდები, Shift-ითა და ორი თითით გადაადგილდები. მაუსით: მარცხენა ღილაკი ატრიალებს, მარჯვენა გადაადგილებს, გორგოლაჭი აახლოებს. კლავიშები: W A S D, Q და E.',
 };
 
 const en = {
@@ -232,6 +233,7 @@ const en = {
     ['modes', 'Pick an animation', 'There are three: Highway, Galaxy and Circuit. Switch from the bar at the top or with the keys 1, 2 and 3.'],
     ['move', 'Move through the space', 'Drag with the left button to turn, with the right to slide, use the wheel to come closer. Keys: W A S D, Q and E.'],
     ['focus', 'Click on anything', 'The camera flies there and you can walk around it. Esc brings you back.']], 'Got it'],
+  moveMac: 'On the trackpad two fingers turn, a pinch brings you closer, Shift with two fingers slides. With a mouse: the left button turns, the right one slides, the wheel brings you closer. Keys: W A S D, Q and E.',
 };
 
 const TABLE = { ka, en };
@@ -240,5 +242,5 @@ export let LANG = 'ka';
 // The same texts on both systems: only the name of the system and the keys differ.
 const forMac = v => (typeof v === 'string' ? v.replaceAll('Windows', 'macOS').replaceAll('F11', '⌃⌘F') : Array.isArray(v) ? v.map(forMac) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, forMac(x)])) : v);
 export let MAC = false;
-export function setPlatform(p) { MAC = p === 'darwin'; if (MAC) for (const l of Object.keys(TABLE)) TABLE[l] = forMac(TABLE[l]); }
+export function setPlatform(p) { MAC = p === 'darwin'; if (MAC) for (const l of Object.keys(TABLE)) { const t = TABLE[l] = forMac(TABLE[l]); t.help[2].find(x => x[0] === 'move')[2] = t.moveMac; } }
 export function setLang(l) { LANG = l; T = TABLE[l]; document.documentElement.lang = l; }

@@ -371,6 +371,14 @@ export class Stage {
     this.fly(pos, at, 1.8);
   }
 
+  // Two fingers on a trackpad: the scene follows them as it follows a drag.
+  swipe(dx, dy, slide) {
+    const c = this.controls, k = 2 * Math.PI * c.rotateSpeed / this.h;
+    c.dispatchEvent({ type: 'start' });
+    if (slide) c._pan(-dx * c.panSpeed, -dy * c.panSpeed);
+    else { c._rotateLeft(-dx * k); c._rotateUp(-dy * k); }
+  }
+
   steer(dt) {
     const c = this.controls, cam = this.camera;
     if (this.keys.size) {

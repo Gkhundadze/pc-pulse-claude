@@ -69,6 +69,8 @@ test('Mac: no text speaks of Windows, and on Windows nothing has changed', async
     assert.equal(mac.T.kinds.system, 'macOS');
     assert.equal(win.T.kinds.system, 'Windows');
     assert.match(win.T.bar.fullscreen, /F11/);
+    const move = T => T.help[2].find(x => x[0] === 'move')[2];
+    assert.match(move(mac.T), /Shift/); assert.doesNotMatch(move(win.T), /Shift/);
     assert.equal(shape(mac.T), shape(win.T));
   }
 });
@@ -133,12 +135,23 @@ test('collector on this Mac speaks the language of the app', { skip: process.pla
   for (const line of text.trim().split('\n')) { const x = JSON.parse(line); m.ingest(x); if (x.type === 'tick') { last = x; m.snapshot(x); } }
   const s = m.snapshot(last);
   assert.equal(s.exact, true);
+  assert.ok(text.split('"type":"exact"').length > 3, 'traffic comes every second, also with few connections');
   assert.equal(s.cpu.cores.length, os.cpus().length);
   assert.ok(s.groups.get('windows').pids.length > 50);
   assert.ok(last.procs.some(p => p[7] > 0) && last.power.cpu > 0, 'watts');
   const sum = last.procs.reduce((v, p) => v + p[1], 0);
   assert.ok(Math.abs(sum - last.cpu.total) < 8, `${sum} ${last.cpu.total}`);
   assert.equal(execFileSync('ps', ['-axo', 'ppid=,comm='], { encoding: 'utf8' }).split('\n').some(l => l.trim().startsWith(`${child.pid} `)), false); // nettop is gone too
+
+  // Ended by force it leaves nothing behind either: a forgotten nettop takes more than a whole core.
+  const mine = p => execFileSync('ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf8' }).split('\n').map(l => l.trim().split(/\s+/)).filter(([a, b, c]) => (b === String(p) || a === String(p)) && c?.endsWith('nettop')).map(x => +x[0]);
+  const rough = spawn(path.join(__dirname, '..', 'build', 'pulse-collector'), [], { stdio: ['pipe', 'ignore', 'ignore'] });
+  await new Promise(f => setTimeout(f, 1500));
+  const [net] = mine(rough.pid);
+  assert.ok(net, 'nettop runs');
+  rough.kill('SIGKILL');
+  await new Promise(f => setTimeout(f, 1000));
+  assert.deepEqual(mine(net), []);
 });
 
 test('a tired graphics card: the picture stays light and does not jump back and forth', async () => {
@@ -154,4 +167,20 @@ test('a tired graphics card: the picture stays light and does not jump back and 
   assert.equal(game.on, false, 'the full picture comes back');
   const r = new Relief();
   for (let i = 0; i < 40; i++) assert.equal(r.tick(100, i * 500, true), false); // our own stress test is no reason
+});
+
+test('trackpad and mouse: two fingers turn, with Shift they slide, a pinch and the wheel zoom', async () => {
+  const { Gestures } = await import('../src/renderer/gestures.js');
+  const e = (deltaX, deltaY, more = {}) => ({ deltaX, deltaY, deltaMode: 0, ctrlKey: false, shiftKey: false, ...more });
+  const play = (list, step = 16) => { const g = new Gestures(); return list.map((x, i) => g.of(x, 1000 + i * step)); };
+  const all = (list, want, step) => assert.deepEqual([...new Set(play(list, step))], [want]);
+  all([e(0, 1), e(0, 3), e(-2, 14), e(0, 40), e(0, 80), e(0, 7), e(0, 1)], 'turn');  // 40 in the middle of a swipe is still a swipe
+  all([e(-3, 0), e(-40, 0), e(-9, 0)], 'turn');
+  all([e(0, 2, { shiftKey: true }), e(5, 9, { shiftKey: true })], 'slide');
+  all([e(0, -1.25, { ctrlKey: true }), e(0, 3, { ctrlKey: true })], 'zoom');
+  all([e(0, 4.000244140625), e(0, 12.4), e(0, 40), e(0, 120)], 'zoom');               // a wheel that speeds up
+  all([e(0, 40), e(0, -40), e(0, 80)], 'zoom', 400);                                  // slow single notches
+  all([e(4.000244140625, 0, { shiftKey: true })], 'zoom');
+  const g = new Gestures();                                                           // from the mouse to the trackpad and back
+  assert.equal(g.of(e(0, 4.000244140625), 0), 'zoom'); assert.equal(g.of(e(0, 2), 900), 'turn'); assert.equal(g.of(e(0, 4.000244140625), 1800), 'zoom');
 });

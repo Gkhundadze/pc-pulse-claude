@@ -1,5 +1,6 @@
+import { Gestures } from './gestures.js';
 import { Hud } from './hud.js';
-import { T, setLang, setPlatform } from './i18n.js';
+import { MAC, T, setLang, setPlatform } from './i18n.js';
 import { dress } from './palette.js';
 import { Relief } from './relief.js';
 import { Stage } from './scene/stage.js';
@@ -100,6 +101,17 @@ async function main() {
     if (!hud.sel) stage.laptop.setHighlight(null);
     hud.tip();
   });
+  if (MAC) { // before the camera controls see it: they know only the wheel and the pinch, and zoom with both
+    const gestures = new Gestures();
+    world.addEventListener('wheel', e => {
+      const want = gestures.of(e, performance.now());
+      if (want === 'zoom') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      hud.tip();
+      stage.swipe(e.deltaX, e.deltaY, want === 'slide');
+    }, { capture: true, passive: false });
+  }
   world.addEventListener('contextmenu', e => e.preventDefault());
 
   // ---- keyboard
