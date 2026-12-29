@@ -1,7 +1,7 @@
 import { Board } from './board.js';
 import { FLOWS, HEX, hexOf } from './palette.js';
 import { h, icon } from './format.js';
-import { LANG, T, setLang } from './i18n.js';
+import { LANG, MAC, T, setLang } from './i18n.js';
 import { activity } from './scene/stage.js';
 
 const $ = id => document.getElementById(id);
@@ -122,11 +122,12 @@ export class Hud {
       h('span', { class: 'ff-lbl' }, T.chassisLabel, this.chassisTag),
       h('div', { class: 'ff-group' }, mkChassis('laptop'), mkChassis('desktop')),
     );
+    if (MAC) $('chassis-row').style.display = 'none'; // the computer is known
     this.syncChassisUI();
 
     // Hardware Temperature gauges (in-place updated, zero flicker)
     this.tempRows = {};
-    const tempTargets = { cpu: { type: 'part', id: 'cpu' }, gpu: { type: 'part', id: 'gpu' }, disk: { type: 'part', id: 'disk' }, board: { type: 'bit', id: 'chipset', of: null }, chip: { type: 'part', id: 'cpu' }, battery: { type: 'bit', id: 'battery', of: null } };
+    const tempTargets = { cpu: { type: 'part', id: 'cpu' }, gpu: { type: 'part', id: 'gpu' }, disk: { type: 'part', id: 'disk' }, board: { type: 'bit', id: 'chipset', of: null }, chip: MAC ? { type: 'bit', id: 'm3', of: 'cpu' } : { type: 'part', id: 'cpu' }, battery: { type: 'bit', id: 'battery', of: null } };
     const sensorRows = ['chip', 'cpu', 'gpu', 'disk', 'board', 'battery'].map(k => {
       const valEl = h('b', { class: 't-val' }, '– °C');
       const barEl = h('i', {});
@@ -530,7 +531,7 @@ export class Hud {
     const part = (id, text) => { const el = this.partLabels.find(p => p[0] === id)[1]; if (el.textContent !== text) el.textContent = text; };
     part('provider', T.ispTag(s.provider.name));
     part('router', wifi && s.net.kind !== 'cable' ? `${T.parts.router[0]}: ${T.routerWifi(wifi.signal ?? '–')}` : lan?.on ? `${T.parts.router[0]}: ${T.link.cable}` : T.parts.router[0]);
-    part('net', `${T.parts.net[0]}: ${T.packets(Math.round(s.net.pktIn + s.net.pktOut))}`);
+    part('net', MAC && s.net.kind === 'cable' ? T.parts.net[0] : `${T.parts.net[0]}: ${T.packets(Math.round(s.net.pktIn + s.net.pktOut))}`);
     if (lan) {
       const cblEl = this.partLabels.find(p => p[0] === 'cable')[1];
       const cblTxt = lan.on ? T.cableOn(T.rate(lan.down), T.rate(lan.up)) : T.cableOff;
@@ -658,6 +659,23 @@ export class Hud {
     head.replaceChildren(leadNode, h('div', { class: 'head-titles' }, h('h3', {}, titleText), subNode || ''), actions);
   }
 
+  // What is measured in the small parts of a MacBook.
+  macFacts(id, s) {
+    const k = T.kv, p = s.power ?? {}, w = v => (typeof v === 'number' ? k.w(v) : k.noData), few = s.host?.calm || 4, mean = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+    const socket = on => [['cable', k.state, on === undefined || on === null ? k.noData : on ? k.plugged : k.empty]], heat = s.temps?.chip;
+    return {
+      m3: () => [...(typeof heat === 'number' ? [['temp', k.chip, `${Math.round(heat)}°C`]] : []), ['cpu', k.cpu, w(p.cpu)], ['gpu', k.gpu, w(p.gpu)], ['k_ai', T.bits.npu[0], w(p.ane)], ['ram', k.ram, w(p.dram)]],
+      fast: () => [['cpu', k.load, T.pct(mean(s.cpu.cores.slice(few)))]],
+      calm: () => [['cpu', k.load, T.pct(mean(s.cpu.cores.slice(0, few)))]],
+      npu: () => [['k_ai', k.watts, p.ane === 0 ? `${k.w(0)} · ${k.rests}` : w(p.ane)]],
+      pmic: () => [['battery', k.whole, w(p.system)]],
+      'line-power': () => [['cpu', k.watts, w(typeof p.cpu === 'number' ? p.cpu + (p.gpu ?? 0) + (p.ane ?? 0) + (p.dram ?? 0) : null)]],
+      battery: () => (s.battery ? [['battery', T.bits.battery[0], `${s.battery.pct}% · ${s.battery.charging ? k.charging : s.battery.ac ? k.full : k.drains}`], ...(s.battery.ac ? [] : [['battery', k.watts, w(p.system)]])] : []),
+      magsafe: () => socket(s.ports?.magsafe), usb1: () => socket(s.ports?.usbc?.[0]), usb2: () => socket(s.ports?.usbc?.[1]),
+      'line-mem-cpu': () => [['ram', k.ram, w(p.dram)], ['cpu', k.cpu, w(p.cpu)], ['gpu', k.gpu, w(p.gpu)]], 'line-mem-gpu': () => [['ram', k.ram, w(p.dram)], ['cpu', k.cpu, w(p.cpu)], ['gpu', k.gpu, w(p.gpu)]],
+    }[id]?.() ?? [];
+  }
+
   // Updates existing DOM nodes in-place whenever the same item stays selected (eliminates 100% of scroll/animation flicker!)
   renderDetail() {
     const s = this.s, body = $('detail-body'), sel = this.sel, k = T.kv;
@@ -717,7 +735,11 @@ export class Hud {
         this.detailRefs = { kvBox, kvLabel: kvBox.children[1], kvVal };
       }
       const r = this.detailRefs;
-      if (sel.id === 'battery') {
+      if (MAC) {
+        const rows = this.macFacts(sel.id, s);
+        r.kvBox.hidden = !rows.length;
+        r.kvBox.replaceChildren(...rows.flatMap(([i, name, v]) => [icon(i), h('span', {}, name), h('b', {}, v)]));
+      } else if (sel.id === 'battery') {
         r.kvBox.hidden = false;
         r.kvLabel.textContent = T.bits.battery[0];
         r.kvVal.textContent = this.stage.laptop.formFactor === 'desktop'
@@ -888,18 +910,19 @@ export class Hud {
           ] : []),
         ];
       };
+      const watts = id => (MAC && typeof s.power?.[id] === 'number' ? kv('battery', k.watts, k.w(s.power[id])) : []);
       const cpuT = s.temps?.cpu, gpuT = s.gpu?.temp ?? s.temps?.gpu, diskT = s.temps?.disk;
       const facts = {
         cpu: () => [
           ...kv('cpu', k.load, T.pct(s.cpu.total)),
           ...(s.cpu.mhz ? kv('cpu', k.speed, T.ghz((s.cpu.mhz / 1000).toFixed(1))) : []),
-          ...(cpuT ? kv('temp', k.temp, `${s.temps?.cpuReal ? '' : '≈ '}${Math.round(cpuT)}°C`) : []),
+          ...(cpuT ? kv('temp', k.temp, `${s.temps?.cpuReal ? '' : '≈ '}${Math.round(cpuT)}°C`) : []), ...watts('cpu'),
         ],
-        ram: () => [...kv('ram', k.used, T.bytes(s.mem.used)), ...kv('ram', k.free, T.bytes(s.mem.total - s.mem.used))],
+        ram: () => [...kv('ram', k.used, T.bytes(s.mem.used)), ...kv('ram', k.free, T.bytes(s.mem.total - s.mem.used)), ...watts('dram')],
         gpu: () => (s.gpu ? [
           ...kv('gpu', k.load, T.pct(s.gpu.util)),
           ...(gpuT ? kv('temp', k.temp, `${(s.gpu.temp || s.temps?.gpuReal) ? '' : '≈ '}${Math.round(gpuT)}°C`) : []),
-          ...kv('gpu', k.vram, `${T.bytes(s.gpu.used)} / ${T.bytes(s.gpu.total)}`),
+          ...(MAC ? kv('ram', k.shared, T.bytes(s.gpu.used)) : kv('gpu', k.vram, `${T.bytes(s.gpu.used)} / ${T.bytes(s.gpu.total)}`)), ...watts('gpu'),
         ] : []),
         disk: () => [
           ...kv('read', k.read, T.rate(s.disk.read)),

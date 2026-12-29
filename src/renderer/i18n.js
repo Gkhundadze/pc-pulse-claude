@@ -119,6 +119,41 @@ const ka = {
     ['move', 'სივრცეში იმოძრავე', 'მარცხენა ღილაკით ატრიალებ, მარჯვენათი გადაადგილდები, გორგოლაჭით უახლოვდები. კლავიშები: W A S D, Q და E.'],
     ['focus', 'დააჭირე ნებისმიერ ნივთს', 'კამერა მასთან მიფრინდება და მერე ირგვლივ შემოუვლი. საწყის ხედზე Esc გაბრუნებს.']], 'გასაგებია'],
   moveMac: 'ტრეკპადზე ორი თითით ატრიალებ, თითების გაშლით უახლოვდები, Shift-ითა და ორი თითით გადაადგილდები. მაუსით: მარცხენა ღილაკი ატრიალებს, მარჯვენა გადაადგილებს, გორგოლაჭი აახლოებს. კლავიშები: W A S D, Q და E.',
+  // What is different inside a MacBook with an M chip: other parts, other explanations. Parts it does not have are not mentioned.
+  mac: {
+    parts: {
+      cpu: ['პროცესორი', n => `ჩიპის ის ნაწილი, რომელიც ყველა ბრძანებას ასრულებს. ყვითელი სვეტები მისი ${n} ბირთვია: მარცხნივ სწრაფები, მარჯვნივ ეკონომიურები. რაც უფრო მაღალია სვეტი, მით მეტს მუშაობს.`],
+      gpu: ['ვიდეოპროცესორი', () => 'მხატვარი: ხატავს ყველაფერს, რასაც ეკრანზე ხედავ. ცალკე ბარათი არ არის, იმავე M3 ჩიპშია. იისფერი სვეტები მისი 10 ბირთვია. macOS მხოლოდ მათ საერთო დატვირთვას აჩვენებს, ამიტომ ყველა ერთნაირად ანათებს.'],
+      ram: ['საერთო მეხსიერება', () => 'სამუშაო მაგიდა, რომელსაც პროცესორი და ვიდეოპროცესორი ერთად იყენებენ, ამიტომ ერთმანეთისთვის არაფრის გადაწერა არ სჭირდებათ. ჩიპის გვერდით, იმავე ფირფიტაზე დგას. ანთებული უჯრები დაკავებული ადგილია.'],
+      disk: ['დისკი (NAND)', () => 'საწყობი: ამ ორ ჩიპში ინახება ფაილები, ფოტოები და პროგრამები, მათ შორის გამორთვის შემდეგაც. დაფაზეა მირჩილული და არ იცვლება.'],
+      net: ['Wi-Fi', () => 'კარი ინტერნეტში: ყველაფერი, რასაც იწერ ან აგზავნი, აქ გაივლის. ლურჯი რგოლები მიღებული სიგნალია, ნარინჯისფერი გაცემული. ოთხი სვეტი სიგნალის სიძლიერეს აჩვენებს.'],
+      cable: ['ქსელის კაბელი', () => 'Ethernet კაბელი, რომელიც USB-C ადაპტერითაა შეერთებული. მონაცემები სინათლის წერტილებად მიდის და მოდის. კაბელი აქ მხოლოდ მაშინ ჩანს, როცა ადაპტერი მუშაობს.'],
+    },
+    bits: {
+      m3: ['M3 ჩიპი', 'ერთი ჩიპი, რომელშიც თითქმის მთელი კომპიუტერია: პროცესორი, ვიდეოპროცესორი და Neural Engine. მეხსიერებაც გვერდით, იმავე ფირფიტაზე უდგას. ვენტილატორი არ აქვს, სითბოს ალუმინის კორპუსი იღებს.'],
+      fast: ['სწრაფი ბირთვები', 'ოთხი ძლიერი ბირთვი მძიმე საქმისთვის: ვიდეოს დამუშავება, თამაში, დიდი საიტები. მეტ დენს ხარჯავს, ამიტომ მსუბუქი საქმისას ხშირად ისვენებს.'],
+      calm: ['ეკონომიური ბირთვები', 'ოთხი მომჭირნე ბირთვი ფონური საქმისთვის: ფოსტა, სინქრონიზაცია, მუსიკა. ცოტა დენს ხარჯავს, ამიტომ ბატარეა დიდხანს ძლებს.'],
+      npu: ['Neural Engine', 'ხელოვნური ინტელექტის ნაწილი, 16 ბირთვით: სახეებს ცნობს ფოტოებში, ხმას ტექსტად აქცევს. macOS მის დატვირთვას არ აჩვენებს, მხოლოდ ვატებს. სანამ დენს არ ხარჯავს ან მონაცემი არ არის, ჩაბნელებულია.'],
+      pmic: ['კვების ჩიპი', 'დამტენიდან ან ბატარეიდან დენს იღებს, ძაბვას ამცირებს და ყველა ნაწილს უნაწილებს.'],
+      magsafe: ['MagSafe', 'მაგნიტიანი დამტენის ბუდე. სანთელი ანთია, როცა კაბელი შეერთებულია.'],
+      usb1: ['USB-C', 'მარცხენა მხარეს ორი ასეთი ბუდეა: დამტენისთვის, ეკრანისთვის, დისკისთვის ან ქსელის ადაპტერისთვის. სანთელი ანთია, როცა რამე შეერთებულია.'],
+      usb2: ['USB-C', 'მარცხენა მხარეს ორი ასეთი ბუდეა: დამტენისთვის, ეკრანისთვის, დისკისთვის ან ქსელის ადაპტერისთვის. სანთელი ანთია, როცა რამე შეერთებულია.'],
+      battery: ['ბატარეა', 'კორპუსის უმეტეს ნაწილს ბატარეა იკავებს. ანთებული უჯრები ნამდვილ დამუხტვას აჩვენებს.'],
+      pad: ['ტრეკპადი', 'ანათებს, როცა ტრეკპადს, მაუსს ან კლავიატურას იყენებ.'],
+      'line-mem-cpu': ['პროცესორი და საერთო მეხსიერება', 'ყვითელი სინათლე პროცესორის წილია. ხაზები მეხსიერების ორივე ჩიპთან მიდის, იქვე, სადაც ვიდეოპროცესორისა. სიკაშკაშე მეხსიერების ნამდვილ ვატებს მიჰყვება, წილი კი ≈ ითვლება პროცესორისა და ვიდეოპროცესორის ვატებით.'],
+      'line-mem-gpu': ['ვიდეოპროცესორი და საერთო მეხსიერება', 'იისფერი სინათლე ვიდეოპროცესორის წილია. სურათებს იმავე ორ ჩიპში ინახავს, რომელსაც პროცესორი იყენებს. სიკაშკაშე მეხსიერების ნამდვილ ვატებს მიჰყვება, წილი კი ≈ ითვლება.'],
+      'line-ssd': ['ჩიპი და დისკი', 'ფირუზისფერი სინათლე წაკითხული ფაილებია, იისფერ-ვარდისფერი კი ჩაწერილი.'],
+      'line-wifi': ['ჩიპი და Wi-Fi', 'ლურჯი სინათლე ინტერნეტიდან მოდის, ნარინჯისფერი ინტერნეტში მიდის.'],
+      'line-touch': ['ტრეკპადის ხაზი', 'შენი თითის მოძრაობა აქედან მიდის ჩიპთან.'],
+      'line-usb1': ['USB-C-ის ხაზი', 'ანათებს, როცა ამ ბუდით ქსელის მონაცემები მოძრაობს. სხვა მოწყობილობების მონაცემს macOS არ აჩვენებს, ამიტომ მათთვის ხაზი ჩაბნელებული რჩება.'],
+      'line-usb2': ['USB-C-ის ხაზი', 'ანათებს, როცა ამ ბუდით ქსელის მონაცემები მოძრაობს. სხვა მოწყობილობების მონაცემს macOS არ აჩვენებს, ამიტომ მათთვის ხაზი ჩაბნელებული რჩება.'],
+      'line-power': ['ჩიპის დენი', 'სიკაშკაშე ჩიპის ნამდვილ ვატებს მიჰყვება.'],
+      'line-dc': ['დენი MagSafe-იდან', 'ანათებს, როცა დამტენი შეერთებულია.'],
+      'line-usbdc': ['დენი USB-C-იდან', 'ანათებს, როცა კომპიუტერი USB-C-ით იკვებება.'],
+      'line-charge': ['ბატარეა და კვების ჩიპი', 'მწვანე სინათლე ბატარეისკენ მიდის, როცა იმუხტება. ყვითელი ბატარეიდან მოდის, როცა დამტენი არ არის.'],
+    },
+    kv: { watts: 'ხარჯავს', chip: 'ჩიპის ტემპერატურა', whole: 'მთელი კომპიუტერი ხარჯავს', shared: 'საერთო მეხსიერებიდან იღებს', w: v => `${v < 10 ? v.toFixed(2) : v.toFixed(1)} ვტ`, noData: 'მონაცემი არ არის', rests: 'ისვენებს', plugged: 'შეერთებულია', empty: 'ცარიელია', charging: 'იმუხტება', full: 'დამტენი შეერთებულია', drains: 'ბატარეაზე მუშაობს' },
+  },
 };
 
 const en = {
@@ -234,13 +269,47 @@ const en = {
     ['move', 'Move through the space', 'Drag with the left button to turn, with the right to slide, use the wheel to come closer. Keys: W A S D, Q and E.'],
     ['focus', 'Click on anything', 'The camera flies there and you can walk around it. Esc brings you back.']], 'Got it'],
   moveMac: 'On the trackpad two fingers turn, a pinch brings you closer, Shift with two fingers slides. With a mouse: the left button turns, the right one slides, the wheel brings you closer. Keys: W A S D, Q and E.',
+  mac: {
+    parts: {
+      cpu: ['Processor', n => `The part of the chip that carries out every command. The yellow columns are its ${n} cores: the fast ones on the left, the efficient ones on the right. The taller a column, the harder it works.`],
+      gpu: ['Graphics processor', () => 'The painter: it draws everything you see on the screen. It is not a separate card but a part of the same M3 chip. The violet columns are its 10 cores. macOS tells only how busy they are together, so they all shine alike.'],
+      ram: ['Unified memory', () => 'The desk that the processor and the graphics processor share, so they never have to copy anything for each other. It stands beside the chip on the same base. Lit cells are taken space.'],
+      disk: ['Disk (NAND)', () => 'The warehouse: files, photos and programs are kept in these two chips, even when the power is off. They are soldered to the board and cannot be replaced.'],
+      net: ['Wi-Fi', () => 'The door to the internet: everything you download or send passes through here. Blue rings are signal received, orange rings signal sent, and the four bars show the signal strength.'],
+      cable: ['Network cable', () => 'An Ethernet cable, connected through a USB-C adapter. Data runs both ways as points of light. The cable is shown only while an adapter is working.'],
+    },
+    bits: {
+      m3: ['M3 chip', 'One chip that holds nearly the whole computer: the processor, the graphics processor and the Neural Engine. The memory stands beside it on the same base. There is no fan; the aluminium case takes the heat.'],
+      fast: ['Fast cores', 'Four strong cores for heavy work: editing video, games, large websites. They use more power, so they often rest while the work is light.'],
+      calm: ['Efficiency cores', 'Four thrifty cores for work in the background: mail, syncing, music. They use little power, which is why the battery lasts long.'],
+      npu: ['Neural Engine', 'The part for artificial intelligence, with 16 cores: it finds faces in photos and turns speech into text. macOS does not show how busy it is, only its watts. While it uses no power, or there is no data, it stays dark.'],
+      pmic: ['Power chip', 'Takes the current from the charger or the battery, lowers the voltage and shares it out to all parts.'],
+      magsafe: ['MagSafe', 'The magnetic socket for the charger. The light is on while a cable is connected.'],
+      usb1: ['USB-C', 'There are two of these sockets on the left: for a charger, a screen, a disk or a network adapter. The light is on while something is connected.'],
+      usb2: ['USB-C', 'There are two of these sockets on the left: for a charger, a screen, a disk or a network adapter. The light is on while something is connected.'],
+      battery: ['Battery', 'The battery fills most of the case. The lit cells show the real charge.'],
+      pad: ['Trackpad', 'Lights up while you use the trackpad, a mouse or the keyboard.'],
+      'line-mem-cpu': ['Processor and unified memory', 'Yellow light is the share of the processor. The lines lead to both memory chips, the same ones the graphics processor uses. The brightness follows the real watts of the memory; the share is worked out (≈) from the watts of the processor and the graphics processor.'],
+      'line-mem-gpu': ['Graphics processor and unified memory', 'Violet light is the share of the graphics processor. It keeps its pictures in the same two chips the processor uses. The brightness follows the real watts of the memory; the share is worked out (≈).'],
+      'line-ssd': ['Chip and disk', 'Mint light is files being read, magenta light is files being saved.'],
+      'line-wifi': ['Chip and Wi-Fi', 'Blue light comes from the internet, orange light goes out to it.'],
+      'line-touch': ['Trackpad line', 'The movement of your finger reaches the chip here.'],
+      'line-usb1': ['USB-C line', 'Lights up when network data passes through this socket. macOS does not show the data of other devices, so for them the line stays dark.'],
+      'line-usb2': ['USB-C line', 'Lights up when network data passes through this socket. macOS does not show the data of other devices, so for them the line stays dark.'],
+      'line-power': ['Current for the chip', 'The brightness follows the real watts of the chip.'],
+      'line-dc': ['Current from MagSafe', 'Lights up while the charger is connected.'],
+      'line-usbdc': ['Current from USB-C', 'Lights up while the computer is powered over USB-C.'],
+      'line-charge': ['Battery and power chip', 'Green light runs to the battery while it is charging. Yellow light comes from the battery while there is no charger.'],
+    },
+    kv: { watts: 'Uses', chip: 'Chip temperature', whole: 'The whole computer uses', shared: 'Takes from the unified memory', w: v => `${v < 10 ? v.toFixed(2) : v.toFixed(1)} W`, noData: 'No data', rests: 'Resting', plugged: 'Connected', empty: 'Empty', charging: 'Charging', full: 'Charger connected', drains: 'Running on battery' },
+  },
 };
 
 const TABLE = { ka, en };
 export let T = ka;
 export let LANG = 'ka';
 // The same texts on both systems: only the name of the system and the keys differ.
-const forMac = v => (typeof v === 'string' ? v.replaceAll('Windows', 'macOS').replaceAll('F11', '⌃⌘F') : Array.isArray(v) ? v.map(forMac) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, forMac(x)])) : v);
+const forMac = v => (typeof v === 'string' ? v.replaceAll('Windows', 'macOS').replaceAll('F11', '⌃⌘F').replaceAll('ვიდეობარათ', 'ვიდეოპროცესორ').replaceAll('graphics card', 'graphics processor').replaceAll('Graphics card', 'Graphics processor') : Array.isArray(v) ? v.map(forMac) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, forMac(x)])) : v);
 export let MAC = false;
-export function setPlatform(p) { MAC = p === 'darwin'; if (MAC) for (const l of Object.keys(TABLE)) { const t = TABLE[l] = forMac(TABLE[l]); t.help[2].find(x => x[0] === 'move')[2] = t.moveMac; } }
+export function setPlatform(p) { MAC = p === 'darwin'; if (MAC) for (const l of Object.keys(TABLE)) { const t = TABLE[l] = forMac(TABLE[l]); t.help[2].find(x => x[0] === 'move')[2] = t.moveMac; Object.assign(t.parts, t.mac.parts); t.bits = t.mac.bits; Object.assign(t.kv, t.mac.kv); } }
 export function setLang(l) { LANG = l; T = TABLE[l]; document.documentElement.lang = l; }

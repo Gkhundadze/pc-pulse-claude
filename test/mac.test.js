@@ -71,7 +71,12 @@ test('Mac: no text speaks of Windows, and on Windows nothing has changed', async
     assert.match(win.T.bar.fullscreen, /F11/);
     const move = T => T.help[2].find(x => x[0] === 'move')[2];
     assert.match(move(mac.T), /Shift/); assert.doesNotMatch(move(win.T), /Shift/);
-    assert.equal(shape(mac.T), shape(win.T));
+    const same = ({ parts, bits, kv, ...rest }) => rest; // a MacBook has other parts
+    assert.equal(shape(same(mac.T)), shape(same(win.T)));
+    assert.deepEqual(Object.keys(mac.T.parts), Object.keys(win.T.parts));
+    const texts = JSON.stringify([mac.T.bits, Object.values(mac.T.parts).map(([name, what]) => [name, what(8)])]);
+    assert.doesNotMatch(texts, /BIOS|VRAM|PCIe|ჩიპსეტ|chipset|ვიდეობარათ|graphics card/i);
+    assert.ok(win.T.bits.fan && win.T.bits.bios && !win.T.bits.npu && !mac.T.bits.fan);
   }
 });
 
@@ -139,6 +144,8 @@ test('collector on this Mac speaks the language of the app', { skip: process.pla
   assert.equal(s.cpu.cores.length, os.cpus().length);
   assert.ok(s.groups.get('windows').pids.length > 50);
   assert.ok(last.procs.some(p => p[7] > 0) && last.power.cpu > 0, 'watts');
+  assert.equal(typeof s.power.dram, 'number');
+  if (last.battery) assert.ok(typeof s.ports.magsafe === 'boolean' && s.ports.usbc.length >= 2, 'sockets');
   const sum = last.procs.reduce((v, p) => v + p[1], 0);
   assert.ok(Math.abs(sum - last.cpu.total) < 8, `${sum} ${last.cpu.total}`);
   assert.equal(execFileSync('ps', ['-axo', 'ppid=,comm='], { encoding: 'utf8' }).split('\n').some(l => l.trim().startsWith(`${child.pid} `)), false); // nettop is gone too
@@ -183,4 +190,51 @@ test('trackpad and mouse: two fingers turn, with Shift they slide, a pinch and t
   all([e(4.000244140625, 0, { shiftKey: true })], 'zoom');
   const g = new Gestures();                                                           // from the mouse to the trackpad and back
   assert.equal(g.of(e(0, 4.000244140625), 0), 'zoom'); assert.equal(g.of(e(0, 2), 900), 'turn'); assert.equal(g.of(e(0, 4.000244140625), 1800), 'zoom');
+});
+
+test('MacBook: one chip with its memory beside it, every line has its place and every part an explanation', async () => {
+  globalThis.document ??= { documentElement: {} };
+  const pcb = await import('../src/renderer/scene/pcb.js'), laptop = await import('../src/renderer/scene/laptop.js'), m3 = await import('../src/renderer/scene/m3.js'), i18n = await import('../src/renderer/i18n.js?board');
+  const THREE = await import('three'), windows = JSON.stringify([pcb.SPOTS, laptop.BITS]);
+  assert.match(windows, /bios.*fan|fan.*bios/); // nothing changes until the MacBook is asked for
+  m3.useMacBook(new THREE.Vector3());
+  i18n.setPlatform('darwin');
+  const { BUSES, D, SPOTS, W, Pcb } = pcb, { BITS, LINES, PARTS } = laptop;
+  for (const gone of ['fan', 'fins', 'bios', 'chipset', 'coin', 'lan', 'magnet']) assert.ok(!(gone in SPOTS) && !(gone in BITS), gone);
+  assert.equal(pcb.VRAM.length, 0);
+
+  const side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])), cross = (a, b, c, d) => side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b);
+  const parts = BUSES.flatMap(b => b.lines.flatMap(p => p.slice(1).map((q, i) => [b.id, p[i], q, b.up])));
+  for (const [id, a, b] of parts) for (const [x, z] of [a, b]) assert.ok(Math.abs(x) < W / 2 && Math.abs(z) < D / 2, `${id} leaves the board: ${x}, ${z}`);
+  parts.forEach(([id, a, b, up], i) => parts.slice(0, i).forEach(([other, c, d, up2]) => { if (id !== other && up === up2) assert.ok(!cross(a, b, c, d), `${id} crosses ${other} at ${a} ${b}`); }));
+  for (const l of ['ka', 'en']) {
+    i18n.setLang(l);
+    for (const id of [...Object.keys(BITS), ...new Set(BUSES.map(b => `line-${b.id}`))]) assert.ok(i18n.T.bits[id]?.[1].length > 20, `${l} ${id}`);
+    for (const id in i18n.T.bits) assert.ok(id in BITS || id.slice(5) in LINES, `${id} is explained but not there`);
+  }
+  for (const id in BITS) assert.ok(SPOTS[id], id);
+  for (const of of [...Object.values(LINES), ...Object.values(BITS).map(b => b[1])]) assert.ok(!of || PARTS[of], of);
+
+  // the processor and the graphics both reach both chips of the one memory, and nothing else calls itself memory
+  const [rx, rz, rw] = SPOTS.ram;
+  for (const id of ['mem-cpu', 'mem-gpu']) {
+    const ends = BUSES.find(b => b.id === id).lines.map(l => l.at(-1));
+    assert.ok(ends.every(([x]) => Math.abs(x - (rx - 0.33)) < 1e-9 && x > rx - rw));
+    assert.equal(ends.filter(e => e[1] < rz).length, 3); assert.equal(ends.filter(e => e[1] > rz).length, 3);
+  }
+  const inside = (a, b) => Math.abs(a[0] - b[0]) + a[2] / 2 <= b[2] / 2 && Math.abs(a[1] - b[1]) + a[3] / 2 <= b[3] / 2 + 1e-9;
+  for (const id of ['fast', 'calm', 'gpu', 'npu', 'ram']) assert.ok(inside(SPOTS[id], SPOTS.m3), `${id} is on the package`);
+  assert.equal(Pcb.near(0.9, -0.44, 0.012, true), 'mem-gpu'); assert.equal(Pcb.near(0.9, -0.44, 0.012), null);
+
+  // macOS counts the efficiency cores first
+  const c = m3.cores(8, 4);
+  assert.deepEqual(c.map(x => x.fast), [false, false, false, false, true, true, true, true]);
+  assert.ok(c.every(x => inside([x.x, x.z, x.w, x.d], x.fast ? SPOTS.fast : SPOTS.calm)));
+  assert.equal(new Set(c.map(x => `${x.x.toFixed(3)},${x.z.toFixed(3)}`)).size, 8);
+
+  // light follows the watts of the memory, divided between its two users
+  const share = m3.memoryShare({ dram: 0.6, cpu: 1, gpu: 3 }, 0.9, 0.9);
+  assert.ok(share[1] > share[0] && share[0] > 0);
+  assert.deepEqual(m3.memoryShare({ dram: 0, cpu: 1, gpu: 1 }, 0.9, 0.9), [0, 0]);
+  assert.deepEqual(m3.memoryShare(null, 0.2, 0.3), [0.2, 0.3]);
 });

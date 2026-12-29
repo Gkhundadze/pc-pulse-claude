@@ -6,7 +6,7 @@ final class Sampler {
     private let procs = Procs(), power = ChipPower(), sensors = Sensors(), gpu = Gpu(), cards = Cards()
     private var prev: [Int32: Proc] = [:], described: [Int32: Int64] = [:], coreOld: [[UInt32]] = [], at = 0.0
     private var shown: [Int32: (cpu: Double, seen: Double, at: Double, share: Double)] = [:]
-    private var disk: (read: UInt64, wrote: UInt64, busy: UInt64) = (0, 0, 0), battery: Battery?, drives = "[]"
+    private var disk: (read: UInt64, wrote: UInt64, busy: UInt64) = (0, 0, 0), battery: Battery?, drives = "[]", ports = "null"
 
     func loop(_ interval: Double) {
         battery = readBattery()
@@ -29,7 +29,7 @@ final class Sampler {
         let now = upTime(), dt = max(0.05, now - at)
         at = now
         let cur = procs.sample(now), load = coreLoad(), all = load.reduce(0, +) / Double(max(1, load.count))
-        if n % 2 == 0 { power.sample(now); sensors.sample(); battery = readBattery() }
+        if n % 2 == 0 { power.sample(now); sensors.sample(); battery = readBattery(); ports = readPorts() }
         gpu.sample(now)
         let d = diskCounters(), read = Double(d.read &- disk.read) / dt, wrote = Double(d.wrote &- disk.wrote) / dt, busy = min(100, Double(d.busy &- disk.busy) / 1e9 / dt * 100)
         disk = d
@@ -64,6 +64,7 @@ final class Sampler {
         if let x = battery { b += ",\"battery\":{\"pct\":\(x.pct),\"ac\":\(x.ac),\"charging\":\(x.charging)}" }
         let w = power.watts
         b += ",\"power\":{\"system\":\(num(battery?.system)),\"cpu\":\(num(w["cpu"], 1000)),\"gpu\":\(num(w["gpu"], 1000)),\"ane\":\(num(w["ane"], 1000)),\"dram\":\(num(w["dram"], 1000))}"
+        b += ",\"ports\":\(ports)"
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         b += ",\"uptime\":\(uptime()),\"fg\":\(front),\"idle\":\(Int64(idle * 1000))"

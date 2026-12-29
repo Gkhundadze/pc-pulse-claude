@@ -11,6 +11,7 @@ import { GpuStress } from '../stressGpu.js';
 import { BEHIND, Disc, Mirror } from './ground.js';
 import { Glide } from '../glide.js';
 import { BITS, Laptop, LINES, NIC, PARTS } from './laptop.js';
+import { HITS, MacBook, NAMES, useMacBook } from './m3.js';
 import { D, Pcb, SPOTS, W, Y } from './pcb.js';
 import { CARD } from './lines.js';
 import { Network, ROUTER } from './network.js';
@@ -42,6 +43,7 @@ const SIZE = { read: 0.075, write: 0.08, cpu: 0.16, gpu: 0.095, ram: 0.085, inpu
 
 export class Stage {
   constructor(canvas, surface) {
+    if (MAC) useMacBook(PAD);
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false, stencil: false });
     r.toneMapping = THREE.NeutralToneMapping;
     r.toneMappingExposure = 1.05;
@@ -84,7 +86,7 @@ export class Stage {
     }
 
     this.back = new Backdrop();
-    this.laptop = new Laptop(env);
+    this.laptop = MAC ? new MacBook(env) : new Laptop(env);
     this.globe = new Globe();
     this.gpuStress = new GpuStress();
     this.satTest = false;
@@ -120,9 +122,10 @@ export class Stage {
     this.hit = [];
     this.threads = new Threads(this);
     const hidden = (geo, id) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ visible: false })); m.userData.pick = { type: 'part', id }; this.hit.push(m); this.scene.add(m); return m; };
-    for (const [id, w, d, h] of [['cpu', 1.8, 1.8, 0.9], ['ram', 2.1, 1.8, 0.4], ['gpu', 0.96, 1.6, 0.4], ['disk', 2.4, 1, 0.4], ['net', 1.9, 1.0, 0.7]]) hidden(new THREE.BoxGeometry(w, h, d), id).position.copy(PARTS[id]).setY(0.25 + h / 2);
+    if (MAC) for (const [id, [x, z, w, d], h] of HITS) hidden(new THREE.BoxGeometry(w, h, d), id).position.set(x, Y + h / 2, z);
+    else for (const [id, w, d, h] of [['cpu', 1.8, 1.8, 0.9], ['ram', 2.1, 1.8, 0.4], ['gpu', 0.96, 1.6, 0.4], ['disk', 2.4, 1, 0.4], ['net', 1.9, 1.0, 0.7]]) hidden(new THREE.BoxGeometry(w, h, d), id).position.copy(PARTS[id]).setY(0.25 + h / 2);
     for (const [id, [h, of]] of Object.entries(BITS)) { const [x, z, w, d] = SPOTS[id], m = hidden(new THREE.BoxGeometry(w, h, d), id); m.position.set(x, Y + h / 2, z); m.userData.pick = { type: 'bit', id, of }; }
-    hidden(new THREE.TubeGeometry(new THREE.CubicBezierCurve3(this.net.plugged, ...this.net.path.slice(1)), 40, 0.2, 6), 'cable');
+    this.cableHit = hidden(new THREE.TubeGeometry(new THREE.CubicBezierCurve3(this.net.plugged, ...this.net.path.slice(1)), 40, 0.2, 6), 'cable');
     this.threads.hubs.isp.group.add(hidden(new THREE.BoxGeometry(2, 1.3, 1), 'provider'));
 
     this.picture = MAC ? new MacPicture(r, this.scene, this.camera, this.mirror) : new Picture(r, this.scene, this.camera);
@@ -168,6 +171,7 @@ export class Stage {
     this.globe.setPlaces(s.places, s.provider.at);
     const satLive = this.satTest || isSatelliteOrg(s.provider?.name) || s.apps.some(a => a.hosts?.some(h => isSatelliteOrg(h.org)));
     this.globe.setSatelliteTraffic(satLive);
+    if (this.laptop.adapter) this.net.plugged.z = SPOTS[this.laptop.adapter][1];
     this.net.set(s.net);
     this.back.u.uWarm.value += (Math.max(0, s.cpu.total / 100 - 0.5) * 2 - this.back.u.uWarm.value) * 0.3;
     this.stars.sync(s.stars);
@@ -352,7 +356,7 @@ export class Stage {
       dir = V(Math.sign(at.x) * 0.45, 0.32, Math.max(0.5, at.z * 0.15) + 0.5);
     } else if (sel.id === 'router') { at = ROUTER.clone().setY(1.3); dist = 6.5; dir = V(0.35, 0.40, 1); }
     else if (sel.id === 'provider') { at = this.threads.world.at.clone(); dist = 8; dir = this.threads.world.n.clone().multiplyScalar(0.8).add(V(0.15, 0.25, 0.9)); }
-    else if (sel.id === 'cable') { at = V(4.9, 0.3, -1.1); dist = 10.5; dir = V(1, 0.55, 0.3); } // from outside, so no figure stands in front
+    else if (sel.id === 'cable') { at = MAC ? V(-4.4, 0.3, -3) : V(4.9, 0.3, -1.1); dist = 10.5; dir = V(MAC ? -1 : 1, 0.55, 0.3); } // from outside, so no figure stands in front
     else if (PARTS[sel.id]) { at = PARTS[sel.id].clone(); dist = sel.id === 'net' ? 6 : 5; dir = V(at.x * 0.12, 0.85, 1); }
     else return;
     this.free = true;
@@ -485,8 +489,12 @@ export class Stage {
   pick(x, y) {
     this.ray.setFromCamera(new THREE.Vector2(x / this.w * 2 - 1, 1 - y / this.h * 2), this.camera);
     const balls = [...this.orbs.map.values()].filter(o => !o.leaving).map(o => o.ball);
-    const hit = this.ray.intersectObjects([...balls, ...(this.globe.pickables ?? []), ...this.hit, this.laptop.panel, this.net.routerHit, this.globe.body], false)[0];
+    const hit = this.ray.intersectObjects([...balls, ...(this.globe.pickables ?? []), ...(MAC && this.net.cable.present < 0.5 ? this.hit.filter(m => m !== this.cableHit) : this.hit), this.laptop.panel, this.net.routerHit, this.globe.body], false)[0];
     const what = hit?.object.userData.pick, { origin: o, direction: d } = this.ray.ray, far = (Y - o.y) / d.y; // where the look meets the board
+    if (MAC && (!what || what.type === 'bit' || what.type === 'part')) { // the lines to the shared memory run on the chip, a little higher
+      const top = far - 0.086 / -d.y, line = top > 0 && top < (hit?.distance ?? 1e9) + 0.6 && Pcb.near(o.x + d.x * top, o.z + d.z * top, 0.012, true);
+      if (line) return { type: 'bit', id: `line-${line}`, of: LINES[line] };
+    }
     if (far > 0 && far < (hit?.distance ?? Infinity)) {
       const bx = o.x + d.x * far, bz = o.z + d.z * far, line = Math.abs(bx) < W / 2 && Math.abs(bz) < D / 2 && Pcb.near(bx, bz);
       if (line) return { type: 'bit', id: `line-${line}`, of: LINES[line] };
@@ -516,7 +524,7 @@ export class Stage {
   }
 
   labelPoint(id, k = 0) { // where the name of a part floats; the long cable has several places for it
-    const at = { cpu: [0, 0.05, 0.97], ram: [0, 0.05, 0.86], gpu: [0, 0.05, 0.84], disk: [0, 0.05, 0.42], net: [0, 0.05, 0.78] }[id];
+    const at = { cpu: [0, 0.05, 0.97], ram: [0, 0.05, 0.86], gpu: [0, 0.05, 0.84], disk: [0, 0.05, 0.42], net: [0, 0.05, 0.78], ...(MAC ? NAMES : {}) }[id];
     this.lp ??= V(0, 0, 0);
     if (at) return this.lp.copy(PARTS[id]).add(this.tmp.set(...at));
     if (id === 'router') return this.lp.copy(ROUTER).setY(0.15).add(this.tmp.set(0.35, 0, 1.0));

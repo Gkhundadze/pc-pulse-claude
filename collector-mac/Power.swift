@@ -83,6 +83,18 @@ func readBattery() -> Battery? {
     return b
 }
 
+// In which socket a cable is plugged in. The socket says only that; what comes through it is told by nobody.
+func readPorts() -> String {
+    var magsafe = "null", usb: [Int: Bool] = [:]
+    for name in ["AppleHPMInterfaceType10", "AppleHPMInterfaceType11", "AppleHPMInterfaceType12"] {
+        services(name) { e in
+            guard let kind = registry(e, "PortTypeDescription") as? String, let on = registry(e, "ConnectionActive") as? Bool else { return }
+            if kind.hasPrefix("MagSafe") { magsafe = "\(on)" } else if kind == "USB-C" { usb[registry(e, "PortNumber") as? Int ?? usb.count + 1] = on }
+        }
+    }
+    return "{\"magsafe\":\(magsafe),\"usbc\":[\(usb.sorted { $0.key < $1.key }.map { "\($0.value)" }.joined(separator: ","))]}"
+}
+
 final class Gpu {
     private(set) var name = "Apple GPU", util = 0.0, used: Int64 = 0, byPid: [Int32: Double] = [:]
     private var spent: [UInt64: Int64] = [:], at = 0.0

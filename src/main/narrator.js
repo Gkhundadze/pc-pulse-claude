@@ -69,7 +69,7 @@ class Narrator {
       if (a.cpu > 4) ev('cpu', 60, a.cpu > 15 ? 6 : 3, 'cpu', l => (a.id === 'searchindexer'
         ? (l === 'ka' ? 'ფაილების სიას აახლებს. ეს ნორმალურია და თავისით დასრულდება.' : 'Updating its list of files. This is normal and will finish on its own.')
         : l === 'ka' ? `ითვლის: პროცესორის ${Math.round(a.cpu)}% მას მიაქვს.` : `Computing: it takes ${Math.round(a.cpu)}% of the processor.`));
-      if (a.gpu > 12) ev('gpu', 90, 4, 'gpu', l => (l === 'ka' ? `ვიდეობარათს იყენებს (${Math.round(a.gpu)}%), რომ სურათი დახატოს.` : `Uses the graphics card (${Math.round(a.gpu)}%) to draw its picture.`));
+      if (a.gpu > 12) ev('gpu', 90, 4, 'gpu', l => (l === 'ka' ? `${s.host?.os === 'mac' ? 'ვიდეოპროცესორს' : 'ვიდეობარათს'} იყენებს (${Math.round(a.gpu)}%), რომ სურათი დახატოს.` : `Uses the graphics ${s.host?.os === 'mac' ? 'processor' : 'card'} (${Math.round(a.gpu)}%) to draw its picture.`));
       if (a.read > 2 * MB) ev('read', 50, 3, 'read', l => (a.id === 'msmpeng' ? (l === 'ka' ? 'ფაილებს კითხულობს და ვირუსებზე ამოწმებს.' : 'Reading files and checking them for viruses.') : l === 'ka' ? `ფაილებს კითხულობს დისკიდან, ${bytes(a.read, l)} წამში.` : `Reading files from the disk, ${bytes(a.read, l)} per second.`));
       if (a.write > 2 * MB) ev('write', 50, 3, 'write', l => (l === 'ka' ? `ფაილებს ინახავს დისკზე, ${bytes(a.write, l)} წამში.` : `Saving files to the disk, ${bytes(a.write, l)} per second.`));
       if (a.ramDelta > 25 * MB) ev('ram+', 60, 3, 'ram', l => (l === 'ka' ? `მეტი მეხსიერება აიღო. ახლა ${bytes(a.ram, l)} უკავია.` : `Took more memory. It now holds ${bytes(a.ram, l)}.`));
