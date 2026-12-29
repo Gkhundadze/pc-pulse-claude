@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MAC } from '../i18n.js';
 import { FLOWS, RGB } from '../palette.js';
 import { N } from './routes.js';
 
@@ -201,6 +202,10 @@ const dust = () => new THREE.ShaderMaterial({
 });
 
 const flat = g => { const f = g.index ? g.toNonIndexed() : g; f.computeVertexNormals(); return f; };
+const bolt = () => { // a flash of lightning
+  const s = new THREE.Shape([[0.25, 1.3], [-0.75, -0.2], [-0.05, -0.2], [-0.3, -1.3], [0.75, 0.35], [0.05, 0.35]].map(p => new THREE.Vector2(...p)));
+  return flat(new THREE.ExtrudeGeometry(s, { depth: 0.36, bevelEnabled: false }).translate(0, 0, -0.18));
+};
 const arrow = () => mergeGeometries([new THREE.ConeGeometry(0.85, 1.3, 20).translate(0, 0.65, 0), new THREE.CylinderGeometry(0.32, 0.32, 1.1, 14).translate(0, -0.5, 0)]);
 
 export class FlowField {
@@ -220,6 +225,7 @@ export class FlowField {
       ram: add(flat(new THREE.CylinderGeometry(1, 1, 0.55, 6)), solid(false), 600),
       live: add(new THREE.TorusGeometry(0.8, 0.26, 10, 28), solid(false), 700),
       input: add(new THREE.SphereGeometry(0.85, 16, 12), solid(false), 400),
+      ...(MAC ? { energy: add(bolt(), solid(false), 300) } : {}),
     };
     this.tails = add(strip(), tail(), 3600);
     this.dust = add(null, dust(), 110000, true);

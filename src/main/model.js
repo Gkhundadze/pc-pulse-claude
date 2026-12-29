@@ -1,5 +1,6 @@
 'use strict';
 const { isPrivate } = require('./geo');
+const { Energy } = require('./energy');
 const { Paths } = require('./paths');
 const { APPS, FOLLOW_PARENT, ALIAS, WINDOWS_GROUP, SELF_GROUP, MAC_ID, MAC_APPS, MAC_PARTS, MAC_GROUP, both, unknown } = require('./catalog');
 
@@ -17,6 +18,7 @@ class Model {
     this.paths = new Paths({ geo, ask, resolve }); // the stations between the provider and the servers
     this.selfPid = selfPid;
     this.mac = mac;
+    this.energy = mac ? new Energy() : null;
     this.system = mac ? MAC_GROUP : WINDOWS_GROUP; // its id is 'windows' on both, the screen knows it by that name
     this.info = new Map();      // pid -> {name, ppid, path, desc, company}
     this.services = new Map();  // pid -> [display names]
@@ -95,18 +97,18 @@ class Model {
     const get = pid => {
       const { id, def } = this.groupOf(pid);
       let x = g.get(id);
-      if (!x) g.set(id, x = { id, name: def.title, about: def.what, title: def.title[this.lang], what: def.what[this.lang], kindId: def.kind, pids: [], cpu: 0, ram: 0, gpu: 0, read: 0, write: 0, down: 0, up: 0, live: 0, ramDelta: 0, fg: false, hosts: new Map() });
+      if (!x) g.set(id, x = { id, name: def.title, about: def.what, title: def.title[this.lang], what: def.what[this.lang], kindId: def.kind, pids: [], cpu: 0, ram: 0, gpu: 0, watts: 0, read: 0, write: 0, down: 0, up: 0, live: 0, ramDelta: 0, fg: false, hosts: new Map() });
       pidGroup.set(pid, x);
       return x;
     };
 
     let ioR = 0, ioW = 0;
     const stars = [];
-    for (const [pid, cpu, ws, r, w, , gpu] of t.procs) {
+    for (const [pid, cpu, ws, r, w, , gpu, watts] of t.procs) {
       live.add(pid);
       const x = get(pid);
       x.pids.push(pid);
-      x.cpu += cpu; x.ram += ws; x.gpu += gpu;
+      x.cpu += cpu; x.ram += ws; x.gpu += gpu; x.watts += watts ?? 0;
       if (!exact?.disk && (this.mac || x.id !== 'self')) { // this app keeps no files; its counters are only pipes between its own parts
         x.read += r; x.write += w; ioR += r; ioW += w; }
       if (pid === t.fg) x.fg = true;
@@ -131,9 +133,10 @@ class Model {
     const home = this.home = this.provider();
     home.org = home.name;
     const conns = this.network(t, exact, pidGroup);
+    const energy = this.energy?.add(t, [...g.values()]) ?? null;
     const apps = this.choose([...g.values()]);
     return {
-      exact: !!exact, host: this.host, cpu: t.cpu, mem: t.mem, disk: t.disk, net: t.net, gpu: pickGpu(t.gpu), temps: t.temps ?? null, battery: t.battery ?? null, power: t.power ?? null, ports: t.ports ?? null, uptime: t.uptime, input: t.idle < 1500,
+      exact: !!exact, host: this.host, cpu: t.cpu, mem: t.mem, disk: t.disk, net: t.net, gpu: pickGpu(t.gpu), temps: t.temps ?? null, battery: t.battery ?? null, power: t.power ?? null, ports: t.ports ?? null, energy, uptime: t.uptime, input: t.idle < 1500,
       apps, stars, conns, processCount: t.procs.length, groupCount: g.size, groups: g,
       ...this.ways(apps), provider: home, top: top(g),
     };

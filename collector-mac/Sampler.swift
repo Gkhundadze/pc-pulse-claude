@@ -3,7 +3,7 @@ import AppKit
 // One tick per interval: everything macOS shows without administrator rights.
 final class Sampler {
     private let cores = ProcessInfo.processInfo.processorCount, total = ProcessInfo.processInfo.physicalMemory
-    private let procs = Procs(), power = ChipPower(), sensors = Sensors(), gpu = Gpu(), cards = Cards()
+    private let procs = Procs(), power = ChipPower(), sensors = Sensors(), smc = Smc(), gpu = Gpu(), cards = Cards()
     private var prev: [Int32: Proc] = [:], described: [Int32: Int64] = [:], coreOld: [[UInt32]] = [], at = 0.0
     private var shown: [Int32: (cpu: Double, seen: Double, at: Double, share: Double)] = [:]
     private var disk: (read: UInt64, wrote: UInt64, busy: UInt64) = (0, 0, 0), battery: Battery?, drives = "[]", ports = "null"
@@ -61,9 +61,9 @@ final class Sampler {
         b += ",\"net\":\(cards.sample(now))"
         b += ",\"gpu\":{\"nv\":null,\"adapters\":[{\"name\":\(str(gpu.name)),\"util\":\(num(gpu.util)),\"used\":\(gpu.used),\"total\":\(total)}]}"
         b += ",\"temps\":\(sensors.json)"
-        if let x = battery { b += ",\"battery\":{\"pct\":\(x.pct),\"ac\":\(x.ac),\"charging\":\(x.charging)}" }
+        if let x = battery { b += ",\"battery\":{\"pct\":\(x.pct),\"ac\":\(x.ac),\"charging\":\(x.charging),\"left\":\(num(x.left, 100))}" }
         let w = power.watts
-        b += ",\"power\":{\"system\":\(num(battery?.system)),\"cpu\":\(num(w["cpu"], 1000)),\"gpu\":\(num(w["gpu"], 1000)),\"ane\":\(num(w["ane"], 1000)),\"dram\":\(num(w["dram"], 1000))}"
+        b += ",\"power\":{\"system\":\(num(smc.watts ?? battery?.system, 1000)),\"cpu\":\(num(w["cpu"], 1000)),\"gpu\":\(num(w["gpu"], 1000)),\"ane\":\(num(w["ane"], 1000)),\"dram\":\(num(w["dram"], 1000))}"
         b += ",\"ports\":\(ports)"
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)

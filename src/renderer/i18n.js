@@ -6,10 +6,13 @@ const units = u => {
 };
 const pct = n => `${n > 0 && n < 1 ? '<1' : Math.round(n)}%`;
 
+// "Chrome" -> "Chrome-ის", "წიგნები" -> "წიგნების"
+const genitive = v => (/[ოუ]$/.test(v) ? `${v}ს` : /[ა-ჰ]$/.test(v) ? `${v.replace(/[აეი]$/, '')}ის` : `${v}-ის`);
+
 const ka = {
   ...units(['ბ', 'კბ', 'მბ', 'გბ', 'წმ']), pct,
   wait: ['ვუსმენ კომპიუტერს', 'პირველი მონაცემები მოდის.'], failed: 'სცენა ვერ ჩაიტვირთა',
-  flows: { down: 'ინტერნეტიდან მოდის', up: 'ინტერნეტში მიდის', read: 'ფაილი იკითხება', write: 'ფაილი ინახება', cpu: 'პროცესორი ითვლის', gpu: 'ვიდეობარათი ხატავს', ram: 'მეხსიერება იცვლება', input: 'შენ მართავ', live: 'ცოცხალი ზარი, თამაში' },
+  flows: { down: 'ინტერნეტიდან მოდის', up: 'ინტერნეტში მიდის', read: 'ფაილი იკითხება', write: 'ფაილი ინახება', cpu: 'პროცესორი ითვლის', gpu: 'ვიდეობარათი ხატავს', ram: 'მეხსიერება იცვლება', input: 'შენ მართავ', live: 'ცოცხალი ზარი, თამაში', energy: 'ენერგია იხარჯება' },
   legend: 'რა მოძრაობს', figures: 'ვინ მუშაობს', power: v => `ძალის ${v}`, none: 'არ ჩანს', inputOn: 'აქტიურია', inputOff: 'პაუზა', calmRam: 'უცვლელია',
   kinds: { browser: 'ბრაუზერი', chat: 'მიმოწერა და ზარები', game: 'თამაში', dev: 'პროგრამირება', media: 'მუსიკა და ვიდეო', security: 'უსაფრთხოება', system: 'Windows', cloud: 'ღრუბელი', office: 'დოკუმენტები', driver: 'დრაივერი', tool: 'ხელსაწყო', ai: 'ხელოვნური ინტელექტი', app: 'სხვა პროგრამა', self: 'ეს აპლიკაცია' },
   stars: n => `ვარსკვლავები: ${n} პროცესი`,
@@ -23,6 +26,15 @@ const ka = {
   cpuSay: (v, tc, real) => `${tc ? `${real ? '' : '≈ '}${Math.round(tc)}°C · ` : ''}${v < 18 ? 'თითქმის ისვენებს' : v < 45 ? 'მშვიდად მუშაობს' : v < 80 ? 'ბევრს ითვლის' : 'მაქსიმუმთანაა'}`,
   screen: v => (v > 80 ? 'მაქსიმუმთანაა' : v > 45 ? 'აქტიურია' : v > 18 ? 'ჩვეული რიტმი' : 'მშვიდადაა'), load: 'დატვირთვა',
   ramSay: (a, b) => `დაკავებულია ${a}, სულ ${b}`,
+  energy: {
+    name: 'ენერგია', who: 'ვინ რამდენს ხარჯავს', whole: 'მთელი კომპიუტერი', others: 'სხვა პროგრამები', rest: 'ეკრანი და დანარჩენი', left: 'ეყოფა', soon: 'იზომება…',
+    from: { battery: 'ბატარეა', magsafe: 'MagSafe', usb1: 'USB-C', usb2: 'USB-C', mains: 'დენი' },
+    tip: (name, min) => `${genitive(name)} დახურვა ≈${min} წუთს მოგიმატებს.`,
+    how: 'მთელი კომპიუტერის ვატი სენსორიდანაა და ზუსტია. პროგრამებზე განაწილება ≈ არის: პროცესორის, ვიდეოპროცესორისა და მეხსიერების ენერგიას ითვლის. ეკრანი, დისკი, Wi-Fi და ჩიპის სხვა ნაწილები „დანარჩენშია“.',
+    mean: 'დარჩენილი დრო ბოლო 5 წუთის საშუალოთია ნათვლელი.', wait: 'დარჩენილი დრო ჯერ უხეშია: 5 წუთის საშუალო გროვდება.',
+    self: 'PC Pulse სინამდვილეში თავის წილზე მეტს ხარჯავს: სანამ ის ხატავს, ეკრანი და ჩიპის სხვა ნაწილებიც მეტს მუშაობს, ეს კი „დანარჩენში“ ითვლება.',
+    none: 'ვატები ახლა არ იკითხება, ამიტომ რიცხვს არ ვაჩვენებ.',
+  },
   pressure: {
     name: 'წნევა', swap: 'Swap (დისკზე)', squeezed: 'შეკუმშული', short: (level, swap) => `წნევა: ${level}${swap ? ` · swap ${swap}` : ''}`,
     normal: ['მწვანე', 'მეხსიერება ჰყოფნის. მაღალი პროცენტი ნორმალურია: macOS თავისუფალ ადგილს განზრახ იყენებს, რომ პროგრამები სწრაფად გაიხსნას.'],
@@ -166,7 +178,7 @@ const ka = {
 const en = {
   ...units(['B', 'KB', 'MB', 'GB', 's']), pct,
   wait: ['Listening to the computer', 'The first readings are on their way.'], failed: 'The scene did not load',
-  flows: { down: 'Coming from the internet', up: 'Going to the internet', read: 'Reading a file', write: 'Saving a file', cpu: 'Processor computing', gpu: 'Graphics card drawing', ram: 'Memory changing', input: 'You at the controls', live: 'Live call or game' },
+  flows: { down: 'Coming from the internet', up: 'Going to the internet', read: 'Reading a file', write: 'Saving a file', cpu: 'Processor computing', gpu: 'Graphics card drawing', ram: 'Memory changing', input: 'You at the controls', live: 'Live call or game', energy: 'Energy being used' },
   legend: 'What is moving', figures: 'Who is working', power: v => `${v} of its power`, none: 'Not visible', inputOn: 'Active', inputOff: 'Paused', calmRam: 'Steady',
   kinds: { browser: 'Browser', chat: 'Messages and calls', game: 'Game', dev: 'Programming', media: 'Music and video', security: 'Security', system: 'Windows', cloud: 'Cloud', office: 'Documents', driver: 'Driver', tool: 'Tool', ai: 'Artificial intelligence', app: 'Other program', self: 'This app' },
   stars: n => `Stars: ${n} processes`,
@@ -180,6 +192,15 @@ const en = {
   cpuSay: (v, tc, real) => `${tc ? `${real ? '' : '≈ '}${Math.round(tc)}°C · ` : ''}${v < 18 ? 'Almost resting' : v < 45 ? 'Working calmly' : v < 80 ? 'Computing a lot' : 'Near its limit'}`,
   screen: v => (v > 80 ? 'Near its limit' : v > 45 ? 'Busy' : v > 18 ? 'Usual rhythm' : 'Calm'), load: 'Load',
   ramSay: (a, b) => `${a} used of ${b}`,
+  energy: {
+    name: 'Energy', who: 'Who uses how much', whole: 'The whole computer', others: 'Other programs', rest: 'Screen and the rest', left: 'Will last', soon: 'Measuring…',
+    from: { battery: 'Battery', magsafe: 'MagSafe', usb1: 'USB-C', usb2: 'USB-C', mains: 'Mains' },
+    tip: (name, min) => `Closing ${name} would give you ≈${min} more minutes.`,
+    how: 'The watts of the whole computer come from a sensor and are exact. The division between programs is approximate (≈): it counts the energy of the processor, the graphics processor and the memory. The screen, disk, Wi-Fi and other parts of the chip are in “the rest”.',
+    mean: 'The time left follows the average of the last 5 minutes.', wait: 'The time left is still rough: the 5-minute average is being collected.',
+    self: 'PC Pulse really uses more than its share: while it draws, the screen and other parts of the chip work harder too, and that is counted in “the rest”.',
+    none: 'The watts cannot be read right now, so no number is shown.',
+  },
   pressure: {
     name: 'Pressure', swap: 'Swap (on the disk)', squeezed: 'Compressed', short: (level, swap) => `Pressure: ${level}${swap ? ` · swap ${swap}` : ''}`,
     normal: ['green', 'There is enough memory. A high percentage is normal: macOS uses free space on purpose, so that programs open quickly.'],

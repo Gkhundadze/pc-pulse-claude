@@ -288,3 +288,5 @@ body.fold-bottom .panel { bottom: 1.5rem; }
 [data-pressure=warn]::before { background: #f9cc21; }
 [data-pressure=critical]::before { background: #ff5a4d; }
 [data-pressure] { white-space: nowrap; }
+#detail-body .tip { border-left: 3px solid #f2460d; padding-left: .7rem; margin-top: .9rem; }
+#legend .i-power { color: #f2460d; }

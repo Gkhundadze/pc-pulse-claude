@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { MAC_APPS, MAC_GROUP, MAC_ID, MAC_PARTS, APPS } = require('../src/main/catalog');
+const { Energy, advise } = require('../src/main/energy');
 const { Geo } = require('../src/main/geo');
 const { Model } = require('../src/main/model');
 const { Narrator } = require('../src/main/narrator');
@@ -146,6 +147,7 @@ test('collector on this Mac speaks the language of the app', { skip: process.pla
   assert.ok(s.groups.get('windows').pids.length > 50);
   assert.ok(last.procs.some(p => p[7] > 0) && last.power.cpu > 0, 'watts');
   assert.equal(typeof s.power.dram, 'number');
+  assert.ok(s.energy.system > 0.5 && Math.abs(s.energy.system - s.energy.rest - s.energy.apps.reduce((v, a) => v + a.watts, 0)) < 1e-6, 'energy adds up');
   if (last.battery) assert.ok(typeof s.ports.magsafe === 'boolean' && s.ports.usbc.length >= 2, 'sockets');
   const sum = last.procs.reduce((v, p) => v + p[1], 0);
   assert.ok(Math.abs(sum - last.cpu.total) < 8, `${sum} ${last.cpu.total}`);
@@ -253,4 +255,70 @@ test('memory: a Mac listens only to its pressure, Windows keeps its percentages'
     assert.deepEqual(say(os, 91), ['Memory is filling up', calm]);
     assert.deepEqual(say(os, 93), ['Memory is filling up', 'Memory is almost full']);
   }
+});
+
+const spend = (e, n, { watts = [1, 0.5, 0.1], gpu = [10, 0, 60], power = {}, battery = { pct: 50, ac: false, left: 25 }, ports, dt = 0.5 } = {}) => {
+  let r;
+  const apps = ['chrome', 'windows', 'self'].map((id, i) => ({ id, title: id, kindId: id === 'windows' ? 'system' : 'app', watts: watts[i], gpu: gpu[i] }));
+  for (let i = 0; i < n; i++) r = e.add({ dt, power: { system: 6, cpu: 1.7, gpu: 1, dram: 0.5, ...power }, battery, ports }, apps);
+  return r;
+};
+const total = r => r.rest + r.apps.reduce((v, a) => v + a.watts, 0);
+
+test('energy: programs and the rest are together exactly the whole computer, never more', () => {
+  const r = spend(new Energy(), 40);
+  assert.ok(Math.abs(r.system - 6) < 1e-6 && Math.abs(total(r) - 6) < 1e-6);
+  assert.ok(Math.abs(r.rest - (6 - 1.7 + 0.1 - 1 - 0.5)) < 0.1, `${r.rest}`);
+  assert.ok(r.apps.find(a => a.id === 'self').watts > 0.9, 'this app shows its own share too');
+  for (const o of [{ power: { system: 1 } }, { watts: [9, 9, 9] }, { power: { gpu: 0, cpu: 0, dram: 5 } }, { gpu: [100, 100, 100] }, { gpu: [0, 0, 0] }]) { // sensors that do not agree
+    const x = spend(new Energy(), 7, o);
+    assert.ok(Math.abs(total(x) - x.system) < 1e-6 && x.rest >= 0 && x.apps.every(a => a.watts >= 0), JSON.stringify(o));
+  }
+  const e = new Energy(); // and while everything jumps
+  for (let i = 0; i < 60; i++) { const x = spend(e, 1, { power: { system: 3 + (i % 7) * 4, cpu: i % 3 }, watts: [i % 5, i % 2, 0.2] }); assert.ok(x.rest >= -1e-9 && Math.abs(total(x) - x.system) < 1e-6); }
+});
+
+test('energy: without watts there is no number', () => {
+  const e = new Energy();
+  spend(e, 10);
+  for (const power of [null, { system: null, cpu: 1 }, { system: 5, cpu: null }, { system: 0, cpu: 0 }]) assert.equal(e.add({ dt: 0.5, power }, []), null);
+  assert.equal(spend(new Energy(), 100, { battery: { pct: 50, ac: false, left: null } }).left, null);
+});
+
+test('energy: advice only on battery, after five minutes, for more than ten minutes, in steps of five', () => {
+  const five = { watts: [2, 0.5, 0.1], power: { cpu: 2.6 } }, e = new Energy();
+  assert.equal(spend(e, 590, five).tip, null, 'not yet five minutes');
+  const r = spend(e, 20, five);
+  assert.equal(r.tip.id, 'chrome');
+  assert.equal(r.tip.minutes % 5, 0);
+  assert.ok(Math.abs(r.left - 250) < 1, '25 Wh at 6 W');
+  assert.equal(spend(e, 1, { ...five, battery: { pct: 50, ac: true, left: 25 }, ports: { magsafe: true, usbc: [] } }).tip, null);
+  assert.equal(spend(e, 20, five).tip, null, 'after the charger the five minutes begin again');
+
+  const app = (mean, more) => ({ id: 'a', title: 'A', mean, closes: true, ...more });
+  assert.deepEqual(advise(20, 5, [app(0.714)]), { id: 'a', title: 'A', minutes: 40 }); // 40 minutes more than four hours
+  assert.equal(advise(20, 5, [app(0.199)]), null); // just under ten
+  assert.equal(advise(20, 5, [app(0.24)]).minutes % 5, 0);
+  assert.equal(advise(20, 5, [app(3, { closes: false })]), null); // macOS itself cannot be closed
+});
+
+test('energy: it comes from the battery, and on the charger from the socket that is in use', () => {
+  const from = (battery, ports) => spend(new Energy(), 1, { battery, ports }).source, ac = { pct: 50, ac: true };
+  assert.equal(from({ pct: 50, ac: false }, { magsafe: false, usbc: [true, false] }), 'battery');
+  assert.equal(from(ac, { magsafe: true, usbc: [true, false] }), 'magsafe');
+  assert.equal(from(ac, { magsafe: false, usbc: [false, true] }), 'usb2');
+  assert.equal(from(ac, null), 'magsafe');
+  assert.equal(spend(new Energy(), 100, { battery: ac }).left, null);
+});
+
+test('energy: own colour, thicker with more watts, and words in both languages', async () => {
+  globalThis.document ??= { documentElement: {} };
+  const { HEX, apart } = await import('../src/renderer/palette.js'), { thick } = await import('../src/renderer/scene/stage.js'), i18n = await import('../src/renderer/i18n.js?energy');
+  for (const [k, hex] of Object.entries(HEX)) if (k !== 'energy') assert.ok(apart(hex, HEX.energy) > 0.1, k);
+  assert.ok(thick(0) < thick(0.1) && thick(0.1) < thick(1) && thick(1) < thick(6));
+  i18n.setPlatform('darwin'); i18n.setLang('ka');
+  assert.equal(i18n.T.energy.tip('Chrome', 40), 'Chrome-ის დახურვა ≈40 წუთს მოგიმატებს.');
+  assert.equal(i18n.T.energy.tip('წიგნები', 15), 'წიგნების დახურვა ≈15 წუთს მოგიმატებს.');
+  i18n.setLang('en');
+  assert.equal(i18n.T.energy.tip('Chrome', 40), 'Closing Chrome would give you ≈40 more minutes.');
 });

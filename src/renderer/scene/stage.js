@@ -16,7 +16,7 @@ import { D, Pcb, SPOTS, W, Y } from './pcb.js';
 import { CARD } from './lines.js';
 import { Network, ROUTER } from './network.js';
 import { Orbs } from './orbs.js';
-import { branch, loop, MODES, Routes, trip } from './routes.js';
+import { bezier, branch, loop, MODES, Routes, trip } from './routes.js';
 import { Stars } from './stars.js';
 import { Threads } from './threads.js';
 
@@ -41,9 +41,18 @@ const STYLE = {
 const flowRate = b => (b < 60 ? 0 : 2.2 * Math.pow(Math.log2(1 + b / 1200), 1.3) + 0.5);
 const SIZE = { read: 0.075, write: 0.08, cpu: 0.16, gpu: 0.095, ram: 0.085, input: 0.075 };
 
+// How thick the thread of energy is: it grows with the watts, and one watt is seen well next to the five of a resting MacBook.
+export const thick = w => 0.010 + 0.034 * Math.sqrt(Math.min(20, Math.max(0, w)));
+const REST = '~'; // the part of the energy that no program explains: the screen and everything else
+
 export class Stage {
   constructor(canvas, surface) {
-    if (MAC) useMacBook(PAD);
+    if (MAC) {
+      useMacBook(PAD);
+      PLACE.battery = { p: V(-2.12, 0.36, SPOTS.battery[1]), r: 0 };
+      for (const id of ['magsafe', 'usb1', 'usb2']) PLACE[id] = { p: V(SPOTS[id][0], 0.36, SPOTS[id][1]), r: 0 };
+    }
+    this.energy = new Map();
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false, stencil: false });
     r.toneMapping = THREE.NeutralToneMapping;
     r.toneMappingExposure = 1.05;
@@ -206,6 +215,7 @@ export class Stage {
       add(`${a.id}|i`, { ...app, part: 'pad', kind: 'input', rate: a.fg && s.input ? 7 : 0, power: 0.45, dir: 1, v: 1 });
     }
     for (const k of this.streams.keys()) if (!keep.has(k)) { this.streams.delete(k); this.routes.close(k, this.clock); }
+    this.setEnergy(s);
     this.threads.set(s, flowRate); // everything that goes to the internet has its own lines
     this.measure();
 
@@ -213,6 +223,46 @@ export class Stage {
     const used = new Map();
     this.captions = [...this.streams.values(), ...this.threads.captions].filter(st => st.power > 0.07).sort((x, y) => y.power - x.power)
       .filter(st => { const n = used.get(st.app) ?? 0; used.set(st.app, n + 1); return n < 1; }).slice(0, 6);
+  }
+
+  // Energy flows from the battery, or from the socket of the charger, to the programs. The rest goes to the screen.
+  setEnergy(s) {
+    const e = MAC ? s.energy : null, keep = new Set();
+    this.source = e ? PLACE[e.source] ? e.source : 'magsafe' : null;
+    if (e) {
+      const of = new Map(e.apps.map(a => [a.id, a.watts]));
+      for (const [id, watts, lane] of [...s.apps.map(a => [a.id, of.get(a.id) ?? 0, a.slot - 4]), [REST, e.rest, 0]]) {
+        if (watts < 0.02) continue;
+        const key = `${this.source}|e:${id}`, old = this.energy.get(key);
+        keep.add(key);
+        this.energy.set(key, { app: id, lane, watts, thick: old?.thick ?? 0, acc: old?.acc ?? Math.random() });
+      }
+    }
+    for (const k of this.energy.keys()) if (!keep.has(k)) { this.energy.delete(k); this.routes.close(k, this.clock); }
+  }
+
+  drawEnergy(pt, dt, selected) {
+    const S = STYLE[this.mode], m = this.mode, from = PLACE[this.source], y = m === 'circuit' ? 0.15 : -0.16, speed = S.speed * 0.6;
+    for (const [key, e] of this.energy) {
+      const rest = e.app === REST, orb = rest ? null : this.orbs.map.get(e.app);
+      if (!rest && (!orb?.place || orb.leaving)) continue;
+      const r = rest ? this.road(key, '', () => this.wayToScreen(from.p)) : this.road(key, `${m}${orb.moved}`, () => trip(m, from, orb.place));
+      if (!r) continue;
+      this.shade(r, selected && selected !== e.app ? 0.22 : 1, dt);
+      e.thick += (thick(e.watts) - e.thick) * Math.min(1, dt * 3);
+      const x = e.lane * 0.045;
+      this.pipes.add(r.row, e.thick, 0.55 * this.intro, speed, GLOW.energy, GLOW.energy, 2, 0, x, rest ? 0 : y);
+      e.acc += dt * this.intro * (this.chill ? 0.55 : 1) * Math.min(3, 0.35 + 0.8 * Math.sqrt(e.watts));
+      for (; e.acc >= 1; e.acc--) this.flow.kinds.energy.spawn(r.row, GLOW.energy, pt, r.len / speed, 0.055 + e.thick * 0.9, Math.random(), x, rest ? 0 : y, 0, 0);
+    }
+  }
+  wayToScreen(p) { const to = V(-2.62, 0.75, -2.32); return bezier(p.clone(), V(-3.35, 1.05, p.z - 0.5), V(-3.35, 1.05, -1.5), to); }
+  energyPoint(id) {
+    const p = PLACE[this.source]?.p;
+    if (!p) return null;
+    if (id === 'source') return this.tmp.copy(p).add(this.source === 'battery' ? V(0, -0.1, 0.8) : V(0, 0.2, 0));
+    const r = this.routes.rows.get(`${this.source}|e:${REST}`);
+    return r ? this.routes.at(r, 0.62, this.tmp) : null;
   }
 
   // How busy every branch is: the strongest stream decides its colour.
@@ -469,6 +519,7 @@ export class Stage {
     }
     this.drawPipes(dt, selected);
     this.threads.frame(t, pt, dt, STYLE[this.mode], selected);
+    if (this.source) this.drawEnergy(pt, dt, selected);
     this.pipes.end();
     for (const st of this.streams.values()) {
       const orb = this.orbs.map.get(st.app);
