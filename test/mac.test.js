@@ -73,12 +73,12 @@ test('Mac: no text speaks of Windows, and on Windows nothing has changed', async
   }
 });
 
-test('Mac: the window reaches full screen, hides and comes back, also when asked in the middle of the animation', () => {
+test('Mac: the window reaches full screen, hides and comes back, also when asked in the middle of the animation', async () => {
   const { EventEmitter } = require('node:events');
   const { MacWindow } = require('../src/main/macWindow');
   const box = { x: 0, y: 0, width: 1710, height: 1107 }, log = [];
   const win = Object.assign(new EventEmitter(), {
-    full: false, next: null, isDestroyed: () => false, isFullScreen: () => win.full, getBounds: () => box, setBounds: () => log.push('bounds'), show: () => log.push('show'), focus() {}, hide: () => log.push('hide'), minimize: () => log.push('min'),
+    full: false, next: null, isDestroyed: () => false, isFullScreen: () => win.full, isVisible: () => win.awake, isFocused: () => win.awake, awake: true, getBounds: () => box, setBounds: () => log.push('bounds'), show: () => log.push('show'), focus() {}, hide: () => log.push('hide'), minimize: () => log.push('min'),
     setFullScreen: v => { assert.equal(win.next, null, 'one change at a time'); win.next = v; },
   });
   const land = () => { win.full = win.next; win.next = null; win.emit(win.full ? 'enter-full-screen' : 'leave-full-screen'); };
@@ -92,7 +92,19 @@ test('Mac: the window reaches full screen, hides and comes back, also when asked
   win.full = false; win.emit('leave-full-screen'); // macOS did it itself
   assert.equal(m.goal, 'window');
   m.go('hidden'); m.back(); assert.equal(win.next, null); // it comes back the way it was
-  clearTimeout(m.timer);
+
+  // From the Dock: macOS is still waking the app, refuses without a word, and the window stayed between the menu bar and the Dock.
+  const nap = ms => new Promise(r => setTimeout(r, ms)), q = new MacWindow(win, () => ({ bounds: box, workArea: box }), () => {}, { wait: 30, settle: 15 });
+  win.removeAllListeners(); for (const e of ['enter-full-screen', 'leave-full-screen']) win.on(e, () => q.settled(e === 'enter-full-screen'));
+  win.full = false; win.awake = false;
+  q.go('full'); assert.equal(win.next, null, 'not before the app is awake');
+  await nap(25); assert.equal(win.next, true);
+  win.next = null; win.awake = true;      // refused
+  await nap(40); assert.equal(win.next, true, 'asked again');
+  land(); assert.equal(win.full, true); assert.equal(q.busy, false);
+  win.full = false; q.tries = 0; q.go('full');
+  for (let i = 0; i < 6; i++) { win.next = null; await nap(35); }
+  assert.equal(q.goal, 'window', 'it does not ask for ever, and the button then means full screen again');
 });
 
 test('stress: the disk is written and read at two separate speeds, and no file is left behind', async () => {
