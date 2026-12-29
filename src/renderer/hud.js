@@ -526,7 +526,7 @@ export class Hud {
       if (l.b.textContent !== a.title) l.b.textContent = a.title;
       const [kind, power] = activity(a)[0], quiet = power < 0.05, ic = quiet ? null : kind;
       if (l.kind !== ic) { l.kind = ic; l.s.replaceChildren(...(ic ? [icon(ic === 'ram' ? 'hex' : ic)] : []), l.t); }
-      const nxt = quiet ? T.idle : T.act[kind](kind === 'cpu' || kind === 'gpu' ? T.pct(a[kind]) : kind === 'ram' ? `${a.ramDelta > 0 ? '+' : '−'}${T.rate(Math.abs(a.ramDelta))}` : T.rate(a[kind]));
+      const nxt = a.back ? T.back : quiet ? T.idle : T.act[kind](kind === 'cpu' || kind === 'gpu' ? T.pct(a[kind]) : kind === 'ram' ? `${a.ramDelta > 0 ? '+' : '−'}${T.rate(Math.abs(a.ramDelta))}` : T.rate(a[kind]));
       if (l.t.data !== nxt) l.t.data = nxt;
       l.el.classList.toggle('dim', this.sel?.type === 'app' && this.sel.id !== a.id);
     }

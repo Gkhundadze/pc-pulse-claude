@@ -322,3 +322,33 @@ test('energy: own colour, thicker with more watts, and words in both languages',
   i18n.setLang('en');
   assert.equal(i18n.T.energy.tip('Chrome', 40), 'Closing Chrome would give you ≈40 more minutes.');
 });
+
+test('Mac: a figure is there only while its program is open; what stays behind counts as macOS', () => {
+  const m = model(), n = new Narrator(), all = [10, 20, 50], run = (open, busy = {}) => {
+    const s = m.snapshot(tick({ open, procs: ITEMS.map(p => [p.pid, busy[p.pid] ?? 0, 100, 0, 0, 0, 0, 0]) }));
+    return { s, ids: s.apps.map(a => a.id), news: n.story(s, () => ''), app: id => s.apps.find(a => a.id === id) };
+  };
+  let r = run(all);
+  assert.deepEqual(r.ids.sort(), ['chrome', 'com.apple.safari', 'org.me.tool', 'self', 'windows']); // Mail left only a helper, node does nothing
+  assert.equal(r.app('windows').count, 4); // the core, WindowServer, the helper of Mail and node
+  const before = r.s.apps.reduce((v, a) => v + a.ram, 0);
+  // My Tool is quit. Its process goes on and is even busy for a moment.
+  r = run([10, 20], { 50: 9 });
+  assert.ok(!r.ids.includes('org.me.tool')); // at the first look after the Dock let it go
+  assert.equal(r.app('windows').count, 5);
+  assert.equal(r.s.apps.reduce((v, a) => v + a.ram, 0), before); // nothing is lost from the sum
+  assert.match([...r.news, ...run([10, 20]).news].map(x => x.text.ka).join(), /ახლა macOS-ში ითვლება/);
+  for (let i = 0; i < 5; i++) assert.ok(!run([10, 20], { 50: 9 }).ids.includes('org.me.tool')); // the end of the closing
+  for (let i = 0; i < 40; i++) assert.ok(!run([10, 20]).ids.includes('org.me.tool'));
+});
+
+test('Mac: a closed program that really works in the background stays and says so', () => {
+  const m = model(), run = (open, cpu, times) => { let s; for (let i = 0; i < times; i++) s = m.snapshot(tick({ open, procs: ITEMS.map(p => [p.pid, p.pid === 22 ? cpu : 0, 100, 0, 0, 0, 0, 0]) })); return s.apps.find(a => a.id === 'com.apple.mail'); };
+  assert.equal(run([10], 5, 4), undefined); // two seconds are not work yet
+  assert.equal(run([10], 5, 6).back, true);
+  assert.equal(run([10], 0, 20).back, true); // a pause of ten seconds does not make it jump
+  assert.equal(run([10], 0, 12), undefined);
+  assert.equal(run([22], 0, 1).back, false); // opened: an ordinary figure
+  const old = model().snapshot(tick({ procs })); // a collector that does not tell what is open
+  assert.ok(old.apps.some(a => a.id === 'com.apple.mail') && old.apps.every(a => !a.back));
+});

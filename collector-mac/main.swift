@@ -24,6 +24,7 @@ Thread.detachNewThread {
 }
 
 let interval = args.count == 3 && args[1] == "--interval" ? max(0.25, (Double(args[2]) ?? 500) / 1000) : 0.5
+Desk.start()
 Traffic.start()
 Trace.start()
 Trace.startRoute()

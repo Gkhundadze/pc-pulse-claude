@@ -1,5 +1,19 @@
 import AppKit
 
+// Which programs are open, that is, have a mark in the Dock, and which one is in front. One that was quit loses the mark at once,
+// even when its process stays for a while. macOS renews this list only for the main thread, elsewhere it stands still.
+enum Desk {
+    private static let lock = NSLock()
+    private static var front: Int32 = -1, open: [Int32] = []
+    static func start() { look(); Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in look() } }
+    static func now() -> (front: Int32, open: [Int32]) { lock.lock(); defer { lock.unlock() }; return (front, open) }
+    private static func look() {
+        let w = NSWorkspace.shared, f = w.frontmostApplication?.processIdentifier ?? -1
+        let o = w.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }.map(\.processIdentifier)
+        lock.lock(); front = f; open = o; lock.unlock()
+    }
+}
+
 // One tick per interval: everything macOS shows without administrator rights.
 final class Sampler {
     private let cores = ProcessInfo.processInfo.processorCount, total = ProcessInfo.processInfo.physicalMemory
@@ -66,9 +80,9 @@ final class Sampler {
         b += ",\"power\":{\"system\":\(num(smc.watts ?? battery?.system, 1000)),\"cpu\":\(num(w["cpu"], 1000)),\"gpu\":\(num(w["gpu"], 1000)),\"ane\":\(num(w["ane"], 1000)),\"dram\":\(num(w["dram"], 1000)),\"charger\":\(num(battery == nil ? nil : smc.charger, 1000)),\"cell\":\(num(battery == nil ? nil : smc.cell ?? battery?.cell, 1000))}"
         b += ",\"ports\":\(ports)"
         if smc.fans ?? 0 > 0 { b += ",\"fans\":[\(smc.speeds.map { num($0) }.joined(separator: ","))]" }
-        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
+        let (front, open) = Desk.now()
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-        b += ",\"uptime\":\(uptime()),\"fg\":\(front),\"idle\":\(Int64(idle * 1000))"
+        b += ",\"uptime\":\(uptime()),\"fg\":\(front),\"open\":[\(open.map(String.init).joined(separator: ","))],\"idle\":\(Int64(idle * 1000))"
         // [pid, cpu%, memory, read B/s, write B/s, 0, gpu%, watts]
         b += ",\"procs\":[\(rows.joined(separator: ","))],\"conns\":[\(c.tcp.map { "[\($0.pid),\(str($0.ip)),\($0.port)]" }.joined(separator: ","))],\"udp\":[\(c.udp.map(String.init).joined(separator: ","))]}"
 

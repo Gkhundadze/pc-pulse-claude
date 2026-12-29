@@ -36,12 +36,12 @@ class Narrator {
     };
 
     const all = [...s.groups.values()];
-    const shown = all.filter(g => g.kindId !== 'system');
+    const shown = all.filter(g => g.kindId !== 'system' && !g.back); // what works in the background was neither opened nor closed
     if (this.known) {
       const now = new Map(shown.map(g => [g.id, g]));
       for (const g of shown) if (!this.known.has(g.id)) say(`open:${g.id}`, 20, 9, { type: 'open', app: g.id, title: g.name, text: say2(l => `${l === 'ka' ? 'გაიხსნა.' : 'Opened.'} ${g.about[l]}`) });
       for (const [id, [name, n]] of this.known) {
-        if (!now.has(id)) say(`close:${id}`, 20, 9, { type: 'close', app: id, title: name, text: { ka: 'დაიხურა და მეხსიერება გაათავისუფლა.', en: 'Closed and gave its memory back.' } });
+        if (!now.has(id)) say(`close:${id}`, 20, 9, { type: 'close', app: id, title: name, text: s.left?.has(id) ? { ka: 'დაიხურა. რაც მისგან ფონურად დარჩა, ახლა macOS-ში ითვლება.', en: 'Closed. What it left in the background now counts as macOS.' } : { ka: 'დაიხურა და მეხსიერება გაათავისუფლა.', en: 'Closed and gave its memory back.' } });
         else if (now.get(id).pids.length > n) say(`more:${id}`, 45, 2, { type: 'open', app: id, title: name, text: { ka: 'გაუშვა დამხმარე პროცესი. ასე ერთი საქმე სხვას არ აფერხებს.', en: 'Started a helper process, so one job does not hold up another.' } });
       }
     }

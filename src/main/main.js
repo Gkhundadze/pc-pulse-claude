@@ -180,7 +180,7 @@ function onMessage(m) {
   s.story = narrator.story(s, (cc, lang) => geo.countryName(cc, lang));
   s.health = narrator.health(s);
   s.notes = narrator.notes(s);
-  delete s.groups;
+  delete s.groups; delete s.left;
   for (const a of s.apps) { delete a.name; delete a.about; }
   for (const a of s.apps) if (a.path && !icons.has(a.path)) { icons.set(a.path, null); collector.requestIcon(a.path); }
   if (!win.isDestroyed() && win.isVisible()) tell('snapshot', s);
