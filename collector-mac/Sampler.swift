@@ -63,7 +63,7 @@ final class Sampler {
         b += ",\"temps\":\(sensors.json)"
         if let x = battery { b += ",\"battery\":{\"pct\":\(x.pct),\"ac\":\(x.ac),\"charging\":\(x.charging),\"left\":\(num(x.left, 100))}" }
         let w = power.watts
-        b += ",\"power\":{\"system\":\(num(smc.watts ?? battery?.system, 1000)),\"cpu\":\(num(w["cpu"], 1000)),\"gpu\":\(num(w["gpu"], 1000)),\"ane\":\(num(w["ane"], 1000)),\"dram\":\(num(w["dram"], 1000))}"
+        b += ",\"power\":{\"system\":\(num(smc.watts ?? battery?.system, 1000)),\"cpu\":\(num(w["cpu"], 1000)),\"gpu\":\(num(w["gpu"], 1000)),\"ane\":\(num(w["ane"], 1000)),\"dram\":\(num(w["dram"], 1000)),\"charger\":\(num(battery == nil ? nil : smc.charger, 1000)),\"cell\":\(num(battery == nil ? nil : smc.cell ?? battery?.cell, 1000))}"
         b += ",\"ports\":\(ports)"
         if smc.fans ?? 0 > 0 { b += ",\"fans\":[\(smc.speeds.map { num($0) }.joined(separator: ","))]" }
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1

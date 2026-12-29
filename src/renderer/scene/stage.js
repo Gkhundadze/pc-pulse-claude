@@ -25,6 +25,7 @@ const lg = (v, base, span) => Math.min(1, Math.log10(1 + v / base) / span);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0), DARK = new THREE.Color(0, 0, 0);
 const HOME = { pos: V(0, 8.6, 23.2), at: V(0, 2.0, -1.2) };
+const STEEP = 0.21; // radians
 const FRAME = [[-6.4, 3.8, -4.4, 1.5], [6.4, 4.3, -4.6, 1.5], [-6.4, 2.2, -1.2, 1.7], [6.5, 2.5, -1.2, 1.7], [-5.7, 1.1, 1.9, 1.7], [5.7, 1.1, 1.9, 1.7], [-3.4, 0.6, 4.3, 1.7], [3.4, 0.6, 4.3, 1.7], [0, 0.6, 5.1, 1.7], [...GLOBE_POS.toArray(), GLOBE_R]]; // what the home view shows: all seats with their names, and the Earth
 const HELD = { turn: [0, 3], slide: [2] }; // states of the camera controls: mouse and one finger, right button
 const PAD = V(0.15, 0.34, 1.6);
@@ -177,7 +178,9 @@ export class Stage {
   settle() {
     if (!this.w) return;
     const i = this.inset, w = Math.max(240, this.w - i.l - i.r - 72), h = Math.max(200, this.h - i.b - 40);
-    this.controls.home = fit(FRAME, HOME.at, V(0, 0, 0).copy(HOME.pos).sub(HOME.at), w, h, this.h / 2 / Math.tan(this.camera.fov * Math.PI / 360));
+    const dir = V(0, 0, 0).copy(HOME.pos).sub(HOME.at);
+    if (MAC) { const s = new THREE.Spherical().setFromVector3(dir); s.phi -= STEEP * THREE.MathUtils.clamp((1.9 - w / h) / 0.8, 0, 1); dir.setFromSpherical(s); } // in a narrow space a look from higher up keeps the figures apart
+    this.controls.home = fit(FRAME, HOME.at, dir, w, h, this.h / 2 / Math.tan(this.camera.fov * Math.PI / 360));
     if (!this.free && !this.controls.autoRotate) this.home(this.clock < 2 ? 2.8 : 1.25);
   }
   reframe(now) {
@@ -276,9 +279,11 @@ export class Stage {
     return bezier(p.clone(), V(-3.35, 1.05, p.z - 0.5), V(-3.35, 1.05, -1.5), to);
   }
   energyPoint(id) {
+    if (id === 'battery') return SPOTS.battery ? this.tmp.set(0, Y + 0.05, SPOTS.battery[1] - 0.1) : null;
+    if (id === 'system') return SPOTS.pmic ? this.tmp.set(SPOTS.pmic[0], Y + 0.2, SPOTS.pmic[1]) : null;
     const p = PLACE[this.source]?.p;
     if (!p) return null;
-    if (id === 'source') return this.tmp.copy(p).add(this.source === 'battery' ? V(0, -0.1, 0.8) : V(0, 0.2, 0));
+    if (id === 'charger') return this.source === 'battery' ? null : this.tmp.copy(p).add(V(0, 0.2, 0));
     const r = this.routes.rows.get(`${this.source}|e:${REST}`);
     return r ? this.routes.at(r, 0.62, this.tmp) : null;
   }

@@ -72,15 +72,15 @@ final class Sensors {
     }
 }
 
-struct Battery { var pct = 0, ac = false, charging = false, system: Double?, left: Double? } // watts of the whole computer (once a minute), energy still inside in watt hours
+struct Battery { var pct = 0, ac = false, charging = false, system: Double?, left: Double?, cell: Double? } // watts of the whole computer (once a minute), energy still inside in watt hours, watts into the battery
 func readBattery() -> Battery? {
     var b: Battery?
     services("AppleSmartBattery") { e in
         guard let pct = registry(e, "CurrentCapacity") as? Int, let max = registry(e, "MaxCapacity") as? Int, max > 0 else { return }
         let load = (registry(e, "PowerTelemetryData") as? [String: Any])?["SystemLoad"] as? Int
-        let mAh = registry(e, "AppleRawCurrentCapacity") as? Int, mV = registry(e, "Voltage") as? Int
+        let mAh = registry(e, "AppleRawCurrentCapacity") as? Int, mV = registry(e, "Voltage") as? Int, mA = (registry(e, "InstantAmperage") as? NSNumber)?.int64Value
         b = Battery(pct: pct * 100 / max, ac: registry(e, "ExternalConnected") as? Bool ?? false, charging: registry(e, "IsCharging") as? Bool ?? false, system: load.flatMap { $0 > 0 && $0 < 200_000 ? Double($0) / 1000 : nil },
-                    left: mAh.flatMap { a in mV.map { Double(a) * Double($0) / 1e6 } })
+                    left: mAh.flatMap { a in mV.map { Double(a) * Double($0) / 1e6 } }, cell: mA.flatMap { a in mV.map { Double(a) * Double($0) / 1e6 } })
     }
     return b
 }

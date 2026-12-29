@@ -239,6 +239,7 @@ body.fold-bottom .panel { bottom: 1.5rem; }
 .app span { display: inline-flex; gap: .35rem; align-items: center; font-size: .95rem; color: #d3e3ec; line-height: 1.35; } .app .i { width: .95rem; height: .95rem; }
 .app.dim { opacity: .35; }
 .part { pointer-events: auto; font-size: .88rem; font-weight: 500; color: #e0edf5; padding: .12rem .6rem; border-radius: 99px; background: rgb(8 17 27 / .88); border: 1px solid #2f5669; }
+.part.energy { border-color: #3f7a5f; } .part.cell { text-align: center; line-height: 1.3; border-radius: 12px; background: rgb(8 17 27 / .94); } .part.cell span { display: block; } .part.cell span + span { color: #b9e8cf; font-size: .82rem; } .part.cell span:empty { display: none; }
 .part:hover { border-color: #6fc0dc; }
 .cap { font-size: .88rem; color: var(--ink); display: flex; gap: .35rem; align-items: center; padding: .08rem .55rem; border-radius: 99px; background: rgb(8 17 27 / .74); transition: opacity .35s; } .cap .i { width: .9rem; height: .9rem; }
 .tag { pointer-events: auto; display: flex; gap: .45rem; align-items: center; font-size: .86rem; padding: .08rem .6rem; border-radius: 99px; background: rgb(8 17 27 / .88); border: 1px solid var(--own); box-shadow: inset .28rem 0 0 var(--own); padding-left: .75rem; } .tag b { font-weight: 600; } .tag span { color: #d3e3ec; }

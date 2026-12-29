@@ -28,7 +28,9 @@ const ka = {
   ramSay: (a, b) => `დაკავებულია ${a}, სულ ${b}`,
   energy: {
     name: 'ენერგია', who: 'ვინ რამდენს ხარჯავს', whole: 'მთელი კომპიუტერი', others: 'სხვა პროგრამები', rest: 'ეკრანი და დანარჩენი', left: 'ეყოფა', soon: 'იზომება…',
-    from: { battery: 'ბატარეა', magsafe: 'MagSafe', usb1: 'USB-C', usb2: 'USB-C', mains: 'დენი' },
+    mains: 'დენი',
+    w: v => `${(Math.abs(v) < 0.05 ? 0 : v).toFixed(1)} ვტ`, charger: 'დამტენიდან', into: 'ბატარეაში', out: 'ბატარეიდან', system: 'სისტემაზე',
+    bat: (pct, how) => `ბატარეა: ${pct}%, ${how}`, charging: 'იტენება', drains: 'იხარჯება', full: 'სავსეა', holds: 'დენზეა, არ იტენება',
     tip: (name, min) => `${genitive(name)} დახურვა ≈${min} წუთს მოგიმატებს.`,
     how: 'მთელი კომპიუტერის ვატი სენსორიდანაა და ზუსტია. პროგრამებზე განაწილება ≈ არის: პროცესორის, ვიდეოპროცესორისა და მეხსიერების ენერგიას ითვლის. ეკრანი, დისკი, Wi-Fi და ჩიპის სხვა ნაწილები „დანარჩენშია“.',
     mean: 'დარჩენილი დრო ბოლო 5 წუთის საშუალოთია ნათვლელი.', wait: 'დარჩენილი დრო ჯერ უხეშია: 5 წუთის საშუალო გროვდება.',
@@ -129,6 +131,7 @@ const ka = {
   internet: 'ინტერნეტი', conns: n => `${n} კავშირი`, globe: 'ამ სერვერებთან შენი პროგრამები ახლა დაკავშირებულია. გზაზე კვანძები დგას და ფორმა აჩვენებს, რისთვისაა თითოეული: დააჭირე და წაიკითხავ. ადგილები მიახლოებითია. დღე და ღამე დედამიწაზე ნამდვილია.',
   pkts: (a, b) => `პაკეტები წამში: ${a} მოდის, ${b} მიდის`, close: 'დახურვა', more: 'დააჭირე და ახლოს ნახავ', all: 'დააჭირე და ნახე ყველა კავშირი', pid: n => `პროცესი ნომერი ${n}`,
   modes: { road: ['მაგისტრალი', 'მონაცემები მინის მილებში დადის. ლეპტოპის ირგვლივ ერთი წრიული გზაა, საიდანაც ყველა პროგრამას თავისი გასასვლელი აქვს.'], galaxy: ['გალაქტიკა', 'მონაცემები ვარსკვლავურ მტვრად მოედინება. რაც უფრო ხშირია მტვერი, მით მეტია მონაცემი.'], circuit: ['მიკროსქემა', 'იატაკი დაფად იქცა. მონაცემები ნეონის ბილიკებზე მიქრის და უკან სინათლის კედელს ტოვებს.'] },
+  chillAuto: ['ბატარეაზე ხარ', 'ჩილ რეჟიმი თავისით ჩაირთო: წამში 30 კადრი, რომ ბატარეამ მეტხანს გაძლოს. დამტენზე ყველაფერი დაბრუნდება.'],
   chillOn: ['ჩილ რეჟიმი ჩაირთო', 'წამში 30 კადრი, ანარეკლის გარეშე და ნაკლები ნაწილაკით.'], chillOff: ['ჩილ რეჟიმი გამოირთო', 'ყველა ეფექტი ისევ ჩართულია.'],
   bar: { help: 'როგორ წავიკითხო ეს ეკრანი', home: 'საწყისი ხედი (Esc)', orbit: 'ავტომატური შემოვლა', panels: 'პანელების დამალვა (H)', lang: 'Switch to English', display: 'სხვა მონიტორზე გადატანა', chill: 'ჩილ რეჟიმი: მშვიდი სურათი, ნაკლები დატვირთვა (C)', fullscreen: 'მთელ ეკრანზე ან ფანჯარაში (F11)', minimize: 'ჩაკეცვა', quit: 'გამოსვლა' },
   help: ['ეს შენი კომპიუტერია, შიგნიდან დანახული', 'ყველაფერი, რაც მოძრაობს, ამ წამს მართლა ხდება.', [
@@ -173,7 +176,7 @@ const ka = {
       'line-usbdc': ['დენი USB-C-იდან', 'ანათებს, როცა კომპიუტერი USB-C-ით იკვებება.'],
       'line-charge': ['ბატარეა და კვების ჩიპი', 'მწვანე სინათლე ბატარეისკენ მიდის, როცა იმუხტება. ყვითელი ბატარეიდან მოდის, როცა დამტენი არ არის.'],
     },
-    kv: { watts: 'ხარჯავს', chip: 'ჩიპის ტემპერატურა', whole: 'მთელი კომპიუტერი ხარჯავს', shared: 'საერთო მეხსიერებიდან იღებს', w: v => `${v < 10 ? v.toFixed(2) : v.toFixed(1)} ვტ`, noData: 'მონაცემი არ არის', rests: 'ისვენებს', plugged: 'შეერთებულია', empty: 'ცარიელია', charging: 'იმუხტება', full: 'დამტენი შეერთებულია', drains: 'ბატარეაზე მუშაობს', speed: 'ტრიალებს', rpm: v => `${v} ბრ/წთ`, still: 'გაჩერებულია' },
+    kv: { watts: 'ხარჯავს', chip: 'ჩიპის ტემპერატურა', whole: 'მთელი კომპიუტერი ხარჯავს', shared: 'საერთო მეხსიერებიდან იღებს', w: v => `${v < 10 ? v.toFixed(2) : v.toFixed(1)} ვტ`, noData: 'მონაცემი არ არის', rests: 'ისვენებს', plugged: 'შეერთებულია', empty: 'ცარიელია', speed: 'ტრიალებს', rpm: v => `${v} ბრ/წთ`, still: 'გაჩერებულია' },
     // what is said only about some Macs
     words: { still: 'ვენტილატორი არ აქვს, სითბოს კორპუსი იღებს.', fan: 'ცხელ ჰაერს ვენტილატორი აგდებს გარეთ.', lasts: ', ამიტომ ბატარეა დიდხანს ძლებს', cool: ', ამიტომ კომპიუტერი გრილი და ჩუმი რჩება' },
     fan: ['ვენტილატორი', 'ცხელ ჰაერს კორპუსიდან გარეთ აგდებს. ნახატზე ისე ტრიალებს, როგორც სენსორი აჩვენებს. თუ მონაცემი არ არის, დგას.'],
@@ -212,7 +215,9 @@ const en = {
   ramSay: (a, b) => `${a} used of ${b}`,
   energy: {
     name: 'Energy', who: 'Who uses how much', whole: 'The whole computer', others: 'Other programs', rest: 'Screen and the rest', left: 'Will last', soon: 'Measuring…',
-    from: { battery: 'Battery', magsafe: 'MagSafe', usb1: 'USB-C', usb2: 'USB-C', mains: 'Mains' },
+    mains: 'Mains',
+    w: v => `${(Math.abs(v) < 0.05 ? 0 : v).toFixed(1)} W`, charger: 'From the charger', into: 'Into the battery', out: 'From the battery', system: 'To the system',
+    bat: (pct, how) => `Battery: ${pct}%, ${how}`, charging: 'charging', drains: 'in use', full: 'full', holds: 'plugged in, not charging',
     tip: (name, min) => `Closing ${name} would give you ≈${min} more minutes.`,
     how: 'The watts of the whole computer come from a sensor and are exact. The division between programs is approximate (≈): it counts the energy of the processor, the graphics processor and the memory. The screen, disk, Wi-Fi and other parts of the chip are in “the rest”.',
     mean: 'The time left follows the average of the last 5 minutes.', wait: 'The time left is still rough: the 5-minute average is being collected.',
@@ -313,6 +318,7 @@ const en = {
   internet: 'Internet', conns: n => `${n} connections`, globe: 'Your programs are connected to these servers right now. Stations stand along the way, and the shape shows what each one is for: click on one to read about it. Places are approximate. Day and night on the Earth are real.',
   pkts: (a, b) => `Packets per second: ${a} in, ${b} out`, close: 'Close', more: 'Click to take a closer look', all: 'Click to see every connection', pid: n => `Process number ${n}`,
   modes: { road: ['Highway', 'Data travels in glass pipes. There is one ring road around the laptop, and every program has its own exit.'], galaxy: ['Galaxy', 'Data flows as star dust. The denser the dust, the more data there is.'], circuit: ['Circuit', 'The floor becomes a circuit board. Data races along neon traces and leaves a wall of light behind.'] },
+  chillAuto: ['You are on battery', 'Chill mode came on by itself: 30 frames a second, so that the battery lasts longer. On the charger everything comes back.'],
   chillOn: ['Chill mode is on', '30 frames a second, no reflections and fewer particles.'], chillOff: ['Chill mode is off', 'All effects are back.'],
   bar: { help: 'How to read this screen', home: 'Starting view (Esc)', orbit: 'Circle around by itself', panels: 'Hide the panels (H)', lang: 'ქართულად', display: 'Move to another monitor', chill: 'Chill mode: a calmer picture and a lighter load (C)', fullscreen: 'Full screen or window (F11)', minimize: 'Minimise', quit: 'Quit' },
   help: ['This is your computer, seen from the inside', 'Everything that moves is really happening this second.', [
@@ -356,7 +362,7 @@ const en = {
       'line-usbdc': ['Current from USB-C', 'Lights up while the computer is powered over USB-C.'],
       'line-charge': ['Battery and power chip', 'Green light runs to the battery while it is charging. Yellow light comes from the battery while there is no charger.'],
     },
-    kv: { watts: 'Uses', chip: 'Chip temperature', whole: 'The whole computer uses', shared: 'Takes from the unified memory', w: v => `${v < 10 ? v.toFixed(2) : v.toFixed(1)} W`, noData: 'No data', rests: 'Resting', plugged: 'Connected', empty: 'Empty', charging: 'Charging', full: 'Charger connected', drains: 'Running on battery', speed: 'Turning', rpm: v => `${v} rpm`, still: 'Standing still' },
+    kv: { watts: 'Uses', chip: 'Chip temperature', whole: 'The whole computer uses', shared: 'Takes from the unified memory', w: v => `${v < 10 ? v.toFixed(2) : v.toFixed(1)} W`, noData: 'No data', rests: 'Resting', plugged: 'Connected', empty: 'Empty', speed: 'Turning', rpm: v => `${v} rpm`, still: 'Standing still' },
     words: { still: 'There is no fan; the case takes the heat.', fan: 'A fan blows the hot air out.', lasts: ', which is why the battery lasts long', cool: ', which keeps the computer cool and quiet' },
     fan: ['Fan', 'It blows the hot air out of the case. In the drawing it turns the way the sensor says. When there is no data, it stands still.'],
     second: ['The other cores', '{calm} cores that help the fast ones when much is to be done at once.'],

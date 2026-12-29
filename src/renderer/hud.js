@@ -13,6 +13,9 @@ const mainCard = s => s.net.cards.find(c => c.name === s.net.name);
 const tempTone = c => (c >= 82 ? 'hot' : c >= 65 ? 'warm' : 'cool');
 
 const watts = v => T.kv.w(v), about = v => `≈ ${watts(v)}`;
+// the state of the battery in a word, and its watts with their direction
+const batteryIs = b => T.energy[b.charging ? 'charging' : !b.ac ? 'drains' : b.pct >= 100 ? 'full' : 'holds'];
+const cellWatts = v => [T.energy[v < -0.05 ? 'out' : 'into'], T.energy.w(Math.abs(v))];
 const lasts = min => { const m = Math.max(5, Math.round(min / 5) * 5); return T.duration(0, Math.floor(m / 60), m % 60); };
 const pressure = s => (MAC ? T.pressure[s.mem.pressure] ?? null : null); // macOS says how hard memory is; Windows has no such word
 
@@ -22,10 +25,13 @@ const LEGEND = {
   cpu: s => [T.pct(s.cpu.total), true], gpu: s => (s.gpu ? [T.pct(s.gpu.util), s.gpu.util > 0.5] : [T.none, false]),
   ram: s => { const d = s.apps.reduce((v, a) => v + Math.abs(a.ramDelta), 0); return d > 100000 ? [`± ${T.rate(d)}`, true] : [T.calmRam, false]; },
   input: s => [s.input ? T.inputOn : T.inputOff, s.input],
-  energy: s => [s.energy ? watts(s.energy.system) : T.none, !!s.energy],
+  energy: s => [s.energy ? T.energy.w(s.energy.system) : T.none, !!s.energy],
   live: s => { const v = s.apps.reduce((x, a) => x + a.live, 0); return [T.rate(v), v > 100]; },
 };
 
+// where a label of the board may move when its place is taken: a little up, down or aside
+const SPREAD = [[0, 0], [0, -26], [0, 26], [-60, 0], [60, 0], [-60, -26], [60, -26], [0, -52], [-110, -14], [110, -14], [0, 52]].map(([x, y]) => [-50, -50, y, x]);
+const NEAR = [[0, 0], [0, 20], [0, -20], [-34, 0], [34, 0], [-34, 20], [34, 20]].map(([x, y]) => [-50, -50, y, x]);
 const SIDES = [r => [-50, 0, r], r => [-50, -100, -r], r => [0, -50, 0, r], r => [-100, -50, 0, -r]];
 
 const METRICS = [
@@ -212,8 +218,9 @@ export class Hud {
 
     for (const [, el] of this.partLabels ?? []) el.remove();
     this.partLabels = PARTS.map(id => { const el = h('button', { class: 'part', 'data-sel': `part:${id}` }, T.parts[id][0]); $('labels').append(el); return [id, el]; });
+    this.near = {}; // where the names of the parts stand now
     for (const [, el] of this.energyLabels ?? []) el.remove();
-    this.energyLabels = (MAC ? ['source', 'rest'] : []).map(id => { const t = h('span', {}), el = h('button', { class: 'part gone', 'data-sel': this.which?.battery === false ? 'bit:mains' : 'bit:battery' }, t); $('labels').append(el); return [id, el, t]; });
+    this.energyLabels = (MAC ? ['battery', 'charger', 'system', 'rest'] : []).map(id => { const t = h('span', {}), sub = h('span', {}), el = h('button', { class: `part energy gone${id === 'battery' ? ' cell' : ''}`, 'data-sel': this.which?.battery === false ? 'bit:mains' : 'bit:battery' }, t, sub); $('labels').append(el); return [id, el, t, sub]; });
     for (const l of [...this.labels.values(), ...this.places.values(), ...this.caps.values(), ...this.tags.values(), ...this.stops.values()]) (l.el ?? l).remove();
     this.labels.clear(); this.places.clear(); this.caps.clear(); this.tags.clear(); this.stops.clear();
 
@@ -343,7 +350,7 @@ export class Hud {
     for (const b of this.finishes ?? []) b.setAttribute('aria-pressed', b.dataset.finish === st.finish);
     if (this.lidInput) this.syncLid(st);
     if (this.st && this.st.mode !== st.mode) this.hello(...T.modes[st.mode]);
-    else if (this.st && this.st.chill !== st.chill) this.hello(...(st.chill ? T.chillOn : T.chillOff));
+    else if (this.st && this.st.chill !== st.chill) this.hello(...(st.chill ? (st.chillAuto ? T.chillAuto : T.chillOn) : T.chillOff));
     this.st = st;
   }
 
@@ -365,6 +372,11 @@ export class Hud {
   }
 
   // ------------------------------------------------------------------ async 500ms telemetry tick (in-place DOM updates, zero flicker)
+  // What happened while nobody was looking belongs into the charts and into the news.
+  catchUp(list) {
+    for (const s of list) for (const m of METRICS) m.series.forEach(([, f], i) => { const a = this.hist[m.id][i]; a.push(f(s)); if (a.length > HISTORY) a.shift(); });
+  }
+
   set(s, repaint) {
     this.s = s;
     if (s.stress) this.setStress(s.stress);
@@ -571,7 +583,11 @@ export class Hud {
     }
     const wifi = s.net.cards.find(c => c.kind === 'wifi' && c.on), lan = s.net.cards.find(c => c.kind === 'cable');
     this.hasLan = !!lan;
-    if (s.energy) for (const [id, , t] of this.energyLabels) { const text = id === 'rest' ? `${T.energy.rest}: ${about(s.energy.rest)}` : `${T.energy.from[s.energy.source]}: ${watts(s.energy.system)}`; if (t.textContent !== text) t.textContent = text; }
+    for (const [id, , t, sub] of this.energyLabels) {
+      const [text, more = ''] = this.energyText(id, s);
+      if (t.textContent !== text) t.textContent = text;
+      if (sub.textContent !== more) sub.textContent = more;
+    }
     const part = (id, text) => { const el = this.partLabels.find(p => p[0] === id)[1]; if (el.textContent !== text) el.textContent = text; };
     part('provider', T.ispTag(s.provider.name));
     part('router', wifi && s.net.kind !== 'cable' ? `${T.parts.router[0]}: ${T.routerWifi(wifi.signal ?? '–')}` : lan?.on ? `${T.parts.router[0]}: ${T.link.cable}` : T.parts.router[0]);
@@ -581,6 +597,16 @@ export class Hud {
       const cblTxt = lan.on ? T.cableOn(T.rate(lan.down), T.rate(lan.up)) : T.cableOff;
       if (cblEl.textContent !== cblTxt) cblEl.textContent = cblTxt;
     }
+  }
+
+  // The words over the board: what comes from the charger, what the battery takes or gives, and what the computer uses. Nothing measured, nothing said.
+  energyText(id, s) {
+    const t = T.energy, e = s.energy, b = s.battery;
+    if (id === 'battery') return b ? [t.bat(b.pct, batteryIs(b)), typeof e?.cell === 'number' ? cellWatts(e.cell).join(': ') : ''] : [''];
+    if (!e) return [''];
+    if (id === 'charger') return !b ? [`${t.mains}: ${t.w(e.system)}`] : [typeof e.charger === 'number' ? `${t.charger}: ${t.w(e.charger)}` : ''];
+    if (id === 'system') return [b ? `${t.system}: ${t.w(e.system)}` : ''];
+    return [`${t.rest}: ≈ ${t.w(e.rest)}`];
   }
 
   placeOf(n) { const p = n.city ?? n.country; return p && (n.further ? T.further(p) : p); }
@@ -606,23 +632,35 @@ export class Hud {
     for (const [id, on] of [['bar', !document.body.classList.contains('idle')], ['hello', $('hello').classList.contains('on')]]) {
       if (on) { const r = $(id).getBoundingClientRect(); taken.push([r.left, r.top, r.right, r.bottom]); }
     }
-    const put = (el, p, ax, ay, dy, dx = 0) => {
-      let ok = !!p;
+    const put = (el, p, ax, ay, dy, dx = 0, own) => {
+      let ok = !!p && (!MAC || !!el.textContent);
       if (ok) {
         const w = el.offsetWidth, hgt = el.offsetHeight, x = p[0] + dx + ax * w / 100, y = p[1] + dy + ay * hgt / 100;
-        ok = x > lo && x + w < hi && taken.every(([a, b, c, d]) => x + w < a || x > c || y + hgt < b || y > d);
+        ok = x > lo && x + w < hi && (!MAC || (y > 0 && y + hgt < innerHeight - st.inset.b)) && taken.every(([a, b, c, d, id]) => (id && id === own) || x + w < a || x > c || y + hgt < b || y > d);
         if (ok) taken.push([x, y, x + w, y + hgt]);
       }
       el.classList.toggle('gone', !ok);
       if (ok) el.style.transform = `translate(${(p[0] + dx).toFixed(1)}px, ${(p[1] + dy).toFixed(1)}px) translate(${ax}%, ${ay}%)`;
     };
-    for (const [id, l] of this.labels) {
+    // The first of some places that is free. A name keeps its place and does not jump; now and then it looks whether a better one is free again.
+    const now = performance.now(), any = (o, el, p, list, own) => {
+      const from = o.side ?? 0, again = from > 0 && now - o.at > 1500, tries = again ? list.keys() : [from, ...list.keys()];
+      if (again || !o.at) o.at = now;
+      for (const i of tries) { put(el, p, ...list[i], own); if (!p || !el.classList.contains('gone')) { if (p && i !== from) { o.side = i; o.at = now; } break; } }
+    };
+    if (MAC) { // no name lies on the figure of another program
+      const all = [...this.labels].map(([id, l]) => { const o = st.orbs.map.get(id), p = o && !o.leaving && o.scale > 0.4 ? st.screen(o.group.position) : null; return { id, l, p, r: p ? st.pixels(o.radius, o.group.position) : 0 }; });
+      for (const { id, p, r } of all) if (p) taken.push([p[0] - r * 0.85, p[1] - r * 0.85, p[0] + r * 0.85, p[1] + r * 0.85, id]);
+      for (const { id, l, p, r } of all) { const d = r * 1.12 + 3, out = p && p[0] < (lo + hi) / 2 ? -1 : 1; any(l, l.el, p, [[-50, 0, d], [-50, -100, -d], [out < 0 ? -85 : -15, 0, d * 0.95], out < 0 ? [-100, -50, 0, -d] : [0, -50, 0, d], out < 0 ? [0, -50, 0, d] : [-100, -50, 0, -d]], id); }
+      for (const row of this.energyLabels) { const [id, el] = row, at = id === 'rest' ? null : st.energyPoint(id); any(row, el, at && st.screen(at), SPREAD); }
+    }
+    for (const [id, l] of MAC ? [] : this.labels) {
       const o = st.orbs.map.get(id);
       const p = o && !o.leaving && o.scale > 0.4 ? st.screen(o.group.position) : null;
       put(l.el, p, -50, 0, p ? st.pixels(o.radius, o.group.position) * 1.12 + 3 : 0);
     }
-    for (const [id, el] of this.partLabels) { const isp = id === 'provider', p = id === 'cable' && !this.hasLan ? null : st.screen(st.labelPoint(id), isp); put(el, p, -50, isp ? -100 : -50, isp && p ? -st.pixels(0.95 * st.threads.step / 0.165, st.threads.world.at) - 4 : 0); }
-    for (const [id, el] of this.energyLabels) { const at = st.energyPoint(id); put(el, at && st.screen(at), id === 'rest' ? -100 : -50, -50, 0, id === 'rest' ? -12 : 0); }
+    for (const [id, el] of this.partLabels) { const isp = id === 'provider', p = id === 'cable' && !this.hasLan ? null : st.screen(st.labelPoint(id), isp); if (MAC && !isp && id !== 'cable') any(this.near[id] ??= {}, el, p, NEAR); else put(el, p, -50, isp ? -100 : -50, isp && p ? -st.pixels(0.95 * st.threads.step / 0.165, st.threads.world.at) - 4 : 0); }
+    for (const [id, el] of this.energyLabels) if (id === 'rest') { const at = st.energyPoint(id); put(el, at && st.screen(at), -100, -50, 0, -12); }
     const wire = this.partLabels.find(p => p[0] === 'cable')[1];
     for (let i = 1; i < 10 && this.hasLan && wire.classList.contains('gone'); i++) put(wire, st.screen(st.labelPoint('cable', i % 5)), i < 5 ? -50 : -100, -50, 0);
     for (const o of this.tags.values()) { const p = st.threads.tagPoint(o.t, this.tv ??= st.tmp.clone()); put(o.el, p && !(this.sel?.type === 'app' && this.sel.id !== o.t.id) ? st.screen(p) : null, -50, -50, 0); }
@@ -714,13 +752,18 @@ export class Hud {
       fast: () => [['cpu', k.load, T.pct(mean(false))]],
       calm: () => [['cpu', k.load, T.pct(mean(true))]],
       npu: () => [['k_ai', k.watts, p.ane === 0 ? `${k.w(0)} · ${k.rests}` : w(p.ane)]],
-      pmic: () => [['battery', k.whole, w(p.system)]],
+      pmic: () => (s.battery ? this.energyRows(s) : [['battery', k.whole, w(p.system)]]),
       'line-power': () => [['cpu', k.watts, w(typeof p.cpu === 'number' ? p.cpu + (p.gpu ?? 0) + (p.ane ?? 0) + (p.dram ?? 0) : null)]],
-      battery: () => (s.battery ? [['battery', T.bits.battery?.[0], `${s.battery.pct}% · ${s.battery.charging ? k.charging : s.battery.ac ? k.full : k.drains}`], ...(s.battery.ac ? [] : [['chill', T.energy.left, s.energy?.left ? `≈ ${lasts(s.energy.left)}` : T.energy.soon]])] : []),
+      battery: () => (s.battery ? [['battery', T.bits.battery?.[0], `${s.battery.pct}%, ${batteryIs(s.battery)}`], ...this.energyRows(s), ...(s.battery.ac ? [] : [['chill', T.energy.left, s.energy?.left ? `≈ ${lasts(s.energy.left)}` : T.energy.soon]])] : []),
       fan: () => fan(0), fan2: () => fan(1), mains: () => [['battery', k.whole, w(p.system)]],
       magsafe: () => socket(s.ports?.magsafe), usb1: () => socket(s.ports?.usbc?.[0]), usb2: () => socket(s.ports?.usbc?.[1]),
       'line-mem-cpu': () => [['ram', k.ram, w(p.dram)], ['cpu', k.cpu, w(p.cpu)], ['gpu', k.gpu, w(p.gpu)]], 'line-mem-gpu': () => [['ram', k.ram, w(p.dram)], ['cpu', k.cpu, w(p.cpu)], ['gpu', k.gpu, w(p.gpu)]],
     }[id]?.() ?? [];
+  }
+
+  energyRows(s) {
+    const t = T.energy, e = s.energy, n = v => typeof v === 'number';
+    return !e ? [] : [...(n(e.charger) ? [['cable', t.charger, t.w(e.charger)]] : []), ...(n(e.cell) ? [['battery', ...cellWatts(e.cell)]] : []), ['power', t.system, t.w(e.system)]];
   }
 
   // Click on the battery: who uses how much, how long it will last, and what closing a program would bring.
@@ -732,7 +775,7 @@ export class Hud {
     const order = this.calm('energy', e.apps.filter(a => a.watts >= 0.005), a => a.id), top = order.slice(0, 6), self = e.apps.find(a => a.id === 'self');
     if (self && !top.includes(self)) top[top.length < 6 ? top.length : 5] = self; // this app never hides its own share
     const others = e.system - e.rest - top.reduce((v, a) => v + a.watts, 0);
-    const rows = [['whole', t.whole, watts(e.system)], ...top.map(a => [`a:${a.id}`, a.title, about(a.watts)]), ...(others >= 0.005 ? [['others', t.others, about(others)]] : []), ['rest', t.rest, about(e.rest)]];
+    const rows = [['whole', t.whole, t.w(e.system)], ...top.map(a => [`a:${a.id}`, a.title, about(a.watts)]), ...(others >= 0.005 ? [['others', t.others, about(others)]] : []), ['rest', t.rest, about(e.rest)]];
     syncList(ul, rows, x => x[0], () => h('li', {}, h('span', {}), h('b', {})), (li, [, name, v]) => { put(li.firstChild, name); put(li.lastChild, v); });
     put(note, `${t.how} ${e.on ? (e.full ? t.mean : t.wait) : ''} ${t.self}`);
   }

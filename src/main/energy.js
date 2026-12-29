@@ -1,6 +1,6 @@
 'use strict';
 // Who uses the energy of a Mac.
-// Measured: watts of the whole computer, of the processor, of the graphics and of the memory, and the energy the processor spent on each process of the user.
+// Measured: watts from the charger, into or out of the battery, of the whole computer, of the processor, of the graphics and of the memory, and the energy the processor spent on each process of the user.
 // Worked out (≈): the graphics are divided between programs by the time they kept them busy, the memory by what they used of both.
 // What no program explains (the screen, disk, Wi-Fi, other parts of the chip, losses) is the rest, so programs and rest together are always exactly the whole.
 const CALM = 4;            // seconds over which the shown watts are averaged
@@ -14,9 +14,10 @@ class Energy {
   // apps: [{ id, title, kindId, watts, gpu }]. Returns null when there is nothing to divide.
   add(t, apps) {
     const p = t.power, n = v => typeof v === 'number' && Number.isFinite(v);
-    if (!p || !n(p.system) || p.system <= 0 || !n(p.cpu)) { this.clear(); this.now.clear(); this.sys = undefined; return null; }
+    if (!p || !n(p.system) || p.system <= 0 || !n(p.cpu)) { this.clear(); this.now.clear(); this.sys = this.charger = this.cell = undefined; return null; }
     const dt = Math.min(5, t.dt), k = this.sys === undefined ? 1 : 1 - Math.exp(-dt / CALM), ease = (old, v) => (old ?? 0) + (v - (old ?? 0)) * k;
     this.sys = ease(this.sys, p.system); this.cpu = ease(this.cpu, p.cpu); this.gpu = ease(this.gpu, p.gpu ?? 0); this.ram = ease(this.ram, p.dram ?? 0);
+    this.charger = n(p.charger) ? ease(this.charger, p.charger) : undefined; this.cell = n(p.cell) ? ease(this.cell, p.cell) : undefined;
     const here = new Set(apps.map(a => a.id));
     for (const id of this.now.keys()) if (!here.has(id)) this.now.delete(id);
     for (const a of apps) { const o = this.now.get(a.id); this.now.set(a.id, { cpu: ease(o?.cpu, a.watts), gpu: ease(o?.gpu, a.gpu) }); }
@@ -31,12 +32,13 @@ class Energy {
 
     const b = t.battery, on = !!b && !b.ac, source = this.source(b, t.ports);
     if (source !== this.was || (this.at && Date.now() - this.at > 60000)) this.clear(); // another source, or the computer slept
+    if (this.was !== undefined && on !== (this.was === 'battery')) { this.charger = n(p.charger) ? p.charger : undefined; this.cell = n(p.cell) ? p.cell : undefined; } // the plug: at once, not slowly
     this.was = source; this.at = Date.now();
     this.keep(dt, watts);
     const mean = this.mean();
     const list = apps.map(a => ({ id: a.id, title: a.title, watts: watts.get(a.id), mean: mean.apps.get(a.id) ?? 0, closes: a.kindId !== 'system' && !STAYS.has(a.id) })).sort((x, y) => y.watts - x.watts);
     const left = on && n(b.left) && mean.secs >= 20 ? b.left / mean.system * 60 : null; // minutes
-    return { system: this.sys, source, on, rest: this.sys - used, apps: list, left, full: mean.full, tip: on && mean.full && n(b.left) ? advise(b.left, mean.system, list) : null };
+    return { system: this.sys, charger: b?.ac ? this.charger ?? null : null, cell: b ? this.cell ?? null : null, source, on, rest: this.sys - used, apps: list, left, full: mean.full, tip: on && mean.full && n(b.left) ? advise(b.left, mean.system, list) : null };
   }
 
   source(b, ports) {

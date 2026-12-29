@@ -1,10 +1,9 @@
 import Foundation
 
 // The power controller of the Mac. Reading it needs no administrator rights. Taken from it: how many watts the whole computer uses
-// right now (the battery tells the same, but only once a minute), how many fans there are and how fast they turn.
+// right now, how many come from the charger and how many go through the battery (the battery tells the same, but only once a minute), how many fans there are and how fast they turn.
 final class Smc {
     private var link: io_connect_t = 0
-    private var size: UInt32 = 0
     private(set) var fans: Int?
 
     init() {
@@ -13,22 +12,22 @@ final class Smc {
         defer { IOObjectRelease(s) }
         guard IOServiceOpen(s, mach_task_self_, 0, &link) == KERN_SUCCESS else { link = 0; return }
         if let n = ask(9, "FNum"), n.load(28) == 1, let r = ask(5, "FNum", 1) { fans = min(8, Int(r[48])) }
-        guard let info = ask(9, "PSTR"), info.load(28) == 4, info.load(32) == 0x666c_7420 else { return } // four bytes of the type "flt "
-        size = 4
     }
 
-    var watts: Double? {
-        guard size > 0, let r = ask(5, "PSTR", size) else { return nil }
+    var watts: Double? { number("PSTR").flatMap { $0 > 0 && $0 < 400 ? $0 : nil } }
+    var charger: Double? { number("PDTR").flatMap { $0 >= 0 && $0 < 400 ? $0 : nil } }
+    var cell: Double? { number("SBAP").flatMap { abs($0) < 400 ? -$0 : nil } } // more than zero: into the battery, less: out of it
+
+    private func number(_ key: String) -> Double? {
+        guard let info = ask(9, key), info.load(28) == 4, info.load(32) == 0x666c_7420, let r = ask(5, key, 4) else { return nil } // four bytes of the type "flt "
         let v = Double(Float(bitPattern: r.load(48)))
-        return v.isFinite && v > 0 && v < 400 ? v : nil
+        return v.isFinite ? v : nil
     }
 
     // turns per minute of every fan; a fan that does not answer has none
     var speeds: [Double?] {
         (0..<(fans ?? 0)).map { i in
-            guard let info = ask(9, "F\(i)Ac"), info.load(28) == 4, info.load(32) == 0x666c_7420, let r = ask(5, "F\(i)Ac", 4) else { return nil }
-            let v = Double(Float(bitPattern: r.load(48)))
-            return v.isFinite && v >= 0 && v < 20000 ? v : nil
+            number("F\(i)Ac").flatMap { $0 >= 0 && $0 < 20000 ? $0 : nil }
         }
     }
 
