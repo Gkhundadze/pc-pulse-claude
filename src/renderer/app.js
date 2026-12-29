@@ -1,5 +1,5 @@
 import { Hud } from './hud.js';
-import { T, setLang } from './i18n.js';
+import { T, setLang, setPlatform } from './i18n.js';
 import { dress } from './palette.js';
 import { Stage } from './scene/stage.js';
 
@@ -8,6 +8,7 @@ const $ = id => document.getElementById(id);
 
 async function main() {
   const init = await pulse.init();
+  setPlatform(init.state.platform);
   setLang(init.state.lang);
   await Promise.all(['400', '500', '600'].flatMap(w => [document.fonts.load(`${w} 20px FiraGO`, 'ა'), document.fonts.load(`${w} 20px FiraGO`, 'a1')]));
   let state = init.state, selected = null, spot = null, last = null, eco = false, hotTicks = 0;

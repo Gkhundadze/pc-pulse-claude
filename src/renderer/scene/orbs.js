@@ -1,3 +1,4 @@
+import { MAC } from '../i18n.js';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -63,7 +64,10 @@ function glyph(app) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const x = c.getContext('2d');
-  if (app.kindId === 'system') {
+  if (app.kindId === 'system' && MAC) {
+    x.fillStyle = '#a9d2ff'; x.font = '92px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('⌘', 64, 68);
+  } else if (app.kindId === 'system') {
     x.fillStyle = '#a9d2ff'; // a plain window with four panes
     for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { x.beginPath(); x.roundRect(26 + i * 40, 26 + j * 40, 36, 36, 6); x.fill(); }
   } else if (app.id === 'self') {

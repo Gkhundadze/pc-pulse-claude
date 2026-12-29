@@ -54,6 +54,47 @@ test('Mac: every description exists in both languages and does not speak of Wind
   for (const [name, [ka, en]] of Object.entries(MAC_PARTS)) { assert.ok(ka && en, name); assert.doesNotMatch(en, /[ა-ჰ]|Windows/, name); }
 });
 
+test('Mac: no text speaks of Windows, and on Windows nothing has changed', async () => {
+  const { strings } = require('../src/main/strings');
+  assert.doesNotMatch(JSON.stringify(strings(true)), /Windows/);
+  assert.match(strings(true).ka.boot, /^macOS-თან/);
+  assert.equal(strings(false).en.boot, 'Start with Windows');
+  globalThis.document = { documentElement: {} };
+  const win = await import('../src/renderer/i18n.js?win'), mac = await import('../src/renderer/i18n.js?mac');
+  const all = v => (typeof v === 'object' ? Object.values(v).map(all).join('|') : String(v)), shape = v => (typeof v === 'object' ? Object.entries(v).map(([k, x]) => k + shape(x)).join() : typeof v);
+  mac.setPlatform('darwin'); win.setPlatform('win32');
+  for (const l of ['ka', 'en']) {
+    mac.setLang(l); win.setLang(l);
+    assert.doesNotMatch(all(mac.T), /Windows|F11/);
+    assert.equal(mac.T.kinds.system, 'macOS');
+    assert.equal(win.T.kinds.system, 'Windows');
+    assert.match(win.T.bar.fullscreen, /F11/);
+    assert.equal(shape(mac.T), shape(win.T));
+  }
+});
+
+test('Mac: the window reaches full screen, hides and comes back, also when asked in the middle of the animation', () => {
+  const { EventEmitter } = require('node:events');
+  const { MacWindow } = require('../src/main/macWindow');
+  const box = { x: 0, y: 0, width: 1710, height: 1107 }, log = [];
+  const win = Object.assign(new EventEmitter(), {
+    full: false, next: null, isDestroyed: () => false, isFullScreen: () => win.full, getBounds: () => box, setBounds: () => log.push('bounds'), show: () => log.push('show'), focus() {}, hide: () => log.push('hide'), minimize: () => log.push('min'),
+    setFullScreen: v => { assert.equal(win.next, null, 'one change at a time'); win.next = v; },
+  });
+  const land = () => { win.full = win.next; win.next = null; win.emit(win.full ? 'enter-full-screen' : 'leave-full-screen'); };
+  const m = new MacWindow(win, () => ({ bounds: box, workArea: box }));
+  m.go('full'); m.go('hidden');          // Cmd+W while it is still growing
+  land(); assert.equal(win.next, false); // first out of full screen,
+  assert.ok(!log.includes('hide'));
+  land(); assert.equal(log.at(-1), 'hide'); // then away: no black screen stays behind
+  assert.equal(m.away, true);
+  m.back(); land(); assert.equal(win.full, true);
+  win.full = false; win.emit('leave-full-screen'); // macOS did it itself
+  assert.equal(m.goal, 'window');
+  m.go('hidden'); m.back(); assert.equal(win.next, null); // it comes back the way it was
+  clearTimeout(m.timer);
+});
+
 test('stress: the disk is written and read at two separate speeds, and no file is left behind', async () => {
   const run = async helper => {
     const r = new StressRunner(() => {}, helper);

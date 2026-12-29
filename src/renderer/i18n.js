@@ -237,4 +237,8 @@ const en = {
 const TABLE = { ka, en };
 export let T = ka;
 export let LANG = 'ka';
+// The same texts on both systems: only the name of the system and the keys differ.
+const forMac = v => (typeof v === 'string' ? v.replaceAll('Windows', 'macOS').replaceAll('F11', '⌃⌘F') : Array.isArray(v) ? v.map(forMac) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, forMac(x)])) : v);
+export let MAC = false;
+export function setPlatform(p) { MAC = p === 'darwin'; if (MAC) for (const l of Object.keys(TABLE)) TABLE[l] = forMac(TABLE[l]); }
 export function setLang(l) { LANG = l; T = TABLE[l]; document.documentElement.lang = l; }

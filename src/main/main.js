@@ -7,7 +7,9 @@ const { Collector } = require('./collector');
 const { Geo } = require('./geo');
 const { Model } = require('./model');
 const { Narrator } = require('./narrator');
+const { MacWindow } = require('./macWindow');
 const { StressRunner } = require('./stress');
+const { strings } = require('./strings');
 
 const root = path.resolve(__dirname, '..', '..');
 const nativeDir = app.isPackaged ? process.resourcesPath : path.join(root, 'build');
@@ -16,18 +18,13 @@ const MAC = process.platform === 'darwin';
 const MODES = ['road', 'galaxy', 'circuit'];
 const defaults = { displayId: null, seenHelp: 0, lang: 'ka', mode: 'road', chill: false, trace: true };
 
-const STR = {
-  ka: { show: 'ჩვენება', hide: 'დამალვა', screen: 'ეკრანი', main: 'მთავარი', exact: 'ზუსტი რეჟიმი (ადმინისტრატორი)', chill: 'ჩილ რეჟიმი (ნაკლები დატვირთვა)', trace: 'სერვერებამდე გზის გაზომვა', anim: 'ანიმაცია', modes: { road: 'მაგისტრალი', galaxy: 'გალაქტიკა', circuit: 'მიკროსქემა' }, boot: 'Windows-თან ერთად ჩართვა', quit: 'გამოსვლა',
-    errors: { denied: 'ნებართვა არ გაიცა, ამიტომ ვრჩებით დაახლოებით რეჟიმში.', failed: 'ზუსტი რეჟიმი ვერ ჩაირთო. Windows-ის კოდი: ', fatal: 'მონაცემების შემგროვებელი ვერ ჩაირთო:' } },
-  en: { show: 'Show', hide: 'Hide', screen: 'Screen', main: 'main', exact: 'Exact mode (administrator)', chill: 'Chill mode (lighter load)', trace: 'Measure the way to the servers', anim: 'Animation', modes: { road: 'Highway', galaxy: 'Galaxy', circuit: 'Circuit' }, boot: 'Start with Windows', quit: 'Quit',
-    errors: { denied: 'Permission was not given, so figures per program stay approximate.', failed: 'Exact mode did not start. Windows code: ', fatal: 'The data collector did not start:' } },
-};
+const STR = strings(MAC);
 const HELP_VERSION = 5; // bump when the help says something new
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start);
 
-let win, tray, settings, collector, model, narrator, geo, stress, closing = false;
+let win, mac, tray, settings, collector, model, narrator, geo, stress, closing = false;
 const icons = new Map(); // exe path -> data URL, or null while loading
 
 function loadSettings() {
@@ -45,6 +42,7 @@ function targetDisplay() {
 }
 
 function place() {
+  if (mac) { mac.go('full'); return; }
   const d = targetDisplay();
   win.setFullScreen(false);
   win.setBounds(d.bounds);
@@ -65,6 +63,7 @@ function pushState() {
   if (closing) return;
   tell('state', state());
   buildTray();
+  if (MAC) buildMenu();
 }
 
 function nextDisplay() {
@@ -82,6 +81,7 @@ const actions = {
   lang: () => { save({ lang: settings.lang === 'ka' ? 'en' : 'ka' }); model.lang = settings.lang; },
   helpSeen: () => save({ seenHelp: HELP_VERSION }),
   fullscreen: () => {
+    if (mac) { mac.go(mac.goal === 'full' ? 'window' : 'full'); return; }
     if (win.isFullScreen()) {
       const b = targetDisplay().workArea;
       win.setFullScreen(false);
@@ -89,16 +89,44 @@ const actions = {
     } else place();
     pushState();
   },
-  minimize: () => win.minimize(),
+  minimize: () => (mac ? mac.go('min') : win.minimize()),
   quit: () => app.quit(),
 };
+
+function show() {
+  if (mac) { mac.back(); return; }
+  win.show();
+  win.focus();
+}
+
+// The menu at the top of the screen, which only a Mac has.
+function buildMenu() {
+  const t = STR[settings.lang], m = t.mac;
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'PC Pulse', submenu: [
+      { label: m.about, role: 'about' }, { type: 'separator' },
+      { label: m.hideApp, role: 'hide' }, { label: m.others, role: 'hideOthers' }, { label: m.all, role: 'unhide' }, { type: 'separator' },
+      { id: 'quit', label: m.quitApp, accelerator: 'Cmd+Q', click: () => app.quit() },
+    ] },
+    { label: m.view, submenu: [
+      ...MODES.map(x => ({ label: t.modes[x], type: 'radio', checked: state().mode === x, click: actions[`mode:${x}`] })), { type: 'separator' },
+      { label: t.chill, type: 'checkbox', checked: settings.chill === true, click: actions.chill },
+      { label: m.lang, click: actions.lang }, { type: 'separator' },
+      { id: 'full', label: m.full, accelerator: 'Ctrl+Cmd+F', click: actions.fullscreen },
+    ] },
+    { label: m.window, submenu: [
+      { id: 'close', label: m.close, accelerator: 'Cmd+W', click: () => mac.go('hidden') },
+      { id: 'min', label: m.min, accelerator: 'Cmd+M', click: actions.minimize },
+    ] },
+  ]));
+}
 
 function buildTray() {
   if (!tray) return;
   const cur = targetDisplay().id, t = STR[settings.lang];
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: t.show, click: () => { win.show(); win.focus(); } },
-    { label: t.hide, click: () => win.hide() },
+    { label: t.show, click: show },
+    { label: t.hide, click: () => (mac ? mac.go('hidden') : win.hide()) },
     { type: 'separator' },
     { label: t.screen, submenu: screen.getAllDisplays().map((d, i) => ({ label: `${i + 1}: ${d.size.width}×${d.size.height}${d.id === screen.getPrimaryDisplay().id ? ` (${t.main})` : ''}`, type: 'radio', checked: d.id === cur, click: () => { save({ displayId: d.id }); place(); } })) },
     ...(MAC ? [] : [{ label: t.exact, type: 'checkbox', checked: collector.exactState === 'on', enabled: collector.exactState !== 'starting', click: actions.exact }]),
@@ -154,10 +182,17 @@ function start() {
     ...d.bounds, frame: false, show: false, backgroundColor: '#060912', title: 'PC Pulse', icon,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: true },
   });
+  if (MAC) {
+    mac = new MacWindow(win, targetDisplay, pushState);
+    win.on('close', e => { if (!closing) { e.preventDefault(); mac.go('hidden'); } }); // only Cmd+Q ends the app
+    app.dock.setIcon(icon);
+  }
   win.once('ready-to-show', () => {
     if (process.env.PULSE_SHOTS) {
       win.setBounds({ x: d.workArea.x + 40, y: d.workArea.y + 40, width: 1440, height: 900 });
       win.showInactive();
+    } else if (mac) {
+      mac.go('full');
     } else {
       win.show();
       place();
@@ -178,12 +213,15 @@ function start() {
   win.loadFile(path.join(root, 'dist', 'index.html'));
   tray = new Tray(icon.resize({ width: 16, height: 16 }));
   tray.setToolTip('PC Pulse');
-  tray.on('click', () => (win.isVisible() ? win.hide() : win.showInactive()));
+  // on a Mac a click already opens the menu of the icon
+  if (!MAC) tray.on('click', () => (win.isVisible() ? win.hide() : win.showInactive()));
   buildTray();
+  if (MAC) buildMenu();
 
   screen.on('display-removed', () => { if (win.isFullScreen()) place(); pushState(); });
   screen.on('display-added', () => { if (win.isFullScreen()) place(); pushState(); });
-  app.on('second-instance', () => { win.show(); win.focus(); });
+  app.on('second-instance', show);
+  app.on('activate', () => { if (mac?.away) show(); }); // a click on the icon in the Dock
   collector.start();
 
   if (process.env.PULSE_SHOTS) require(path.join(root, 'test', 'shots.js')).run(win, app);
