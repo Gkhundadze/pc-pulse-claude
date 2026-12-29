@@ -212,7 +212,7 @@ function start() {
   if (MAC) {
     mac = new MacWindow(win, targetDisplay, pushState);
     win.on('close', e => { if (!closing) { e.preventDefault(); mac.go('hidden'); } }); // only Cmd+Q ends the app
-    app.dock.setIcon(icon);
+    if (!app.isPackaged) app.dock.setIcon(icon); // the ready-made app brings its own
   }
   win.once('ready-to-show', () => {
     if (process.env.PULSE_SHOTS) {
@@ -226,6 +226,7 @@ function start() {
       win.focus();
     }
   });
+  if (MAC) win.webContents.session.setPermissionRequestHandler((_w, _what, answer) => answer(false)); // no microphone, camera or anything else is ever needed
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.on('console-message', e => { if (e.level === 'error' || e.level === 'warning') console.error('renderer:', e.message); });
