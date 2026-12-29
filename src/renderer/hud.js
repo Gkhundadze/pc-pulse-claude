@@ -651,7 +651,7 @@ export class Hud {
     if (MAC) { // no name lies on the figure of another program
       const all = [...this.labels].map(([id, l]) => { const o = st.orbs.map.get(id), p = o && !o.leaving && o.scale > 0.4 ? st.screen(o.group.position) : null; return { id, l, p, r: p ? st.pixels(o.radius, o.group.position) : 0 }; });
       for (const { id, p, r } of all) if (p) taken.push([p[0] - r * 0.85, p[1] - r * 0.85, p[0] + r * 0.85, p[1] + r * 0.85, id]);
-      for (const { id, l, p, r } of all) { const d = r * 1.12 + 3, out = p && p[0] < (lo + hi) / 2 ? -1 : 1; any(l, l.el, p, [[-50, 0, d], [-50, -100, -d], [out < 0 ? -85 : -15, 0, d * 0.95], out < 0 ? [-100, -50, 0, -d] : [0, -50, 0, d], out < 0 ? [0, -50, 0, d] : [-100, -50, 0, -d]], id); }
+      for (const { id, l, p, r } of all) { const d = r * 1.12 + 3, out = p && p[0] < (lo + hi) / 2 ? -1 : 1; any(l, l.el, p, [[-50, 0, d, 0], [-50, -100, -d, 0], [out < 0 ? -85 : -15, 0, d * 0.95, 0], out < 0 ? [-100, -50, 0, -d] : [0, -50, 0, d], out < 0 ? [0, -50, 0, d] : [-100, -50, 0, -d]], id); }
       for (const row of this.energyLabels) { const [id, el] = row, at = id === 'rest' ? null : st.energyPoint(id); any(row, el, at && st.screen(at), SPREAD); }
     }
     for (const [id, l] of MAC ? [] : this.labels) {
