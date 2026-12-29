@@ -3,11 +3,13 @@
 const LS_KEY = 'pc_pulse_digital_worlds_save_v1';
 
 export class SaveStore {
-  constructor(bridge = null) {
+  constructor(bridge = null, readOnly = false) {
     this.bridge = bridge; // window.pulse if running in Electron
+    this.readOnly = !!readOnly;
   }
 
   async load() {
+    if (this.readOnly) return null;
     if (this.bridge?.loadGame) {
       try {
         const d = await this.bridge.loadGame();
@@ -24,6 +26,7 @@ export class SaveStore {
   }
 
   async save(payload) {
+    if (this.readOnly) return payload;
     const data = { version: 1, savedAt: Date.now(), ...payload };
     if (typeof localStorage !== 'undefined') {
       try { localStorage.setItem(LS_KEY, JSON.stringify(data)); } catch {}

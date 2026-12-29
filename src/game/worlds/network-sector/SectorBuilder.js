@@ -131,12 +131,11 @@ export class SectorBuilder {
     this.group.add(this.globe.group);
   }
 
-  // Distant Mega-Motherboard Continents & Skyline (CPU Citadel, Heatpipes, DDR5 RAM Canyon, GPU Reactor!)
-  // Shows viscerally that our playable Network District is 1 neighborhood on a massive open-world PCB!
+  // Distant Mega-Motherboard Continents & Skyline (District 03 DDR5 RAM Canyon & District 04 GPU Shader Reactor!)
+  // District 01 (NIC) and District 02 (CPU Socket Citadel) are now full playable PCB neighborhoods!
   buildColossalMotherboardHorizon() {
     const horizon = new THREE.Group();
 
-    // Expanded Mega-PCB Base Slab stretching West & South-West into the horizon (-150..+31, -30..+110)
     const megaBoardMat = new THREE.ShaderMaterial({
       uniforms: this.u,
       vertexShader: 'varying vec2 vW; void main(){ vec4 wp = modelMatrix * vec4(position, 1.); vW = wp.xz; gl_Position = projectionMatrix * viewMatrix * wp; }',
@@ -150,48 +149,32 @@ export class SectorBuilder {
           gl_FragColor = vec4(pcb, 1.);
         }`,
     });
-    const westContinent = new THREE.Mesh(new THREE.BoxGeometry(120, 2.2, 130), megaBoardMat);
-    westContinent.position.set(-92, -1.25, 34);
-    const southContinent = new THREE.Mesh(new THREE.BoxGeometry(64, 2.2, 74), megaBoardMat);
-    southContinent.position.set(0, -1.25, 62);
-    horizon.add(westContinent, southContinent);
+    // Far-West DDR5 Continent (-164..-108) & South GPU Continent (-96..+32, z: +37..+98) — zero overlap with playable slabs!
+    const farWestContinent = new THREE.Mesh(new THREE.BoxGeometry(58, 2.2, 110), megaBoardMat);
+    farWestContinent.position.set(-138, -1.25, 28);
+    const southContinent = new THREE.Mesh(new THREE.BoxGeometry(128, 2.2, 60), megaBoardMat);
+    southContinent.position.set(-32, -1.25, 68);
+    horizon.add(farWestContinent, southContinent);
 
-    const metalMat = new THREE.MeshStandardMaterial({ color: 0x33485c, roughness: 0.35, metalness: 0.8 });
     const darkSilicon = new THREE.MeshStandardMaterial({ color: 0x101c2a, roughness: 0.45, metalness: 0.65 });
     const copperMat = new THREE.MeshStandardMaterial({ color: 0xd4743b, roughness: 0.28, metalness: 0.88, emissive: 0x3d1604 });
-    const goldMat = new THREE.MeshBasicMaterial({ color: 0xffc83d });
     const ramRgbMat = new THREE.MeshBasicMaterial({ color: 0x4be8ff });
     const gpuGlowMat = new THREE.MeshBasicMaterial({ color: 0xa584ff });
 
-    // 1. CPU Socket Citadel (-74, 0, +42): Giant IHS + 16 Pulsing Golden Core Skyscrapers!
-    const cpuGroup = new THREE.Group();
-    cpuGroup.position.set(-74, 0, 42);
-    const ihs = new THREE.Mesh(new RoundedBoxGeometry(30, 3.2, 30, 3, 0.5), metalMat);
-    ihs.position.y = 1.6;
-    cpuGroup.add(ihs);
-    for (let ix = 0; ix < 4; ix++) {
-      for (let iz = 0; iz < 4; iz++) {
-        const core = new THREE.Mesh(new RoundedBoxGeometry(4.2, 14, 4.2, 2, 0.3), goldMat);
-        core.position.set((ix - 1.5) * 5.6, 8.5, (iz - 1.5) * 5.6);
-        cpuGroup.add(core);
-        this.cpuTowers.push({ mesh: core, phase: ix * 1.3 + iz * 0.9 });
-      }
-    }
-    // Colossal Copper Heatpipe Viaducts arching across the sky from CPU Citadel to GPU Reactor!
-    for (const zOff of [-3.5, 3.5]) {
+    // 1. Colossal Copper Heatpipe Viaducts arching across the sky from District 02 Cooler Deck to District 04 GPU Reactor!
+    for (const zOff of [-2.8, 2.8]) {
       const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-74, 3.5, 42 + zOff),
-        new THREE.Vector3(-52, 15.5, 58 + zOff),
-        new THREE.Vector3(-18, 16.5, 68 + zOff),
+        new THREE.Vector3(-54, 4.8, 49 + zOff),
+        new THREE.Vector3(-32, 14.5, 60 + zOff),
+        new THREE.Vector3(-8, 15.2, 67 + zOff),
         new THREE.Vector3(12, 4.0, 68 + zOff),
       ]);
-      const pipe = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 1.05, 12, false), copperMat);
+      const pipe = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.95, 12, false), copperMat);
       horizon.add(pipe);
     }
-    horizon.add(cpuGroup);
 
-    // 2. DDR5 RAM Monolith Canyon (-108, 0, +10): Twin Skyscraper Memory Sticks!
-    for (const rx of [-104, -116]) {
+    // 2. District 03 Horizon Teaser — DDR5 RAM Monolith Canyon (-120, 0, +16): Twin Skyscraper Memory Sticks!
+    for (const rx of [-118, -129]) {
       const stick = new THREE.Mesh(new RoundedBoxGeometry(3.4, 24, 54, 2, 0.3), darkSilicon);
       stick.position.set(rx, 12, 16);
       const rgbTop = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.6, 53), ramRgbMat);
@@ -199,7 +182,7 @@ export class SectorBuilder {
       horizon.add(stick, rgbTop);
     }
 
-    // 3. GPU Shader Reactor (+12, 0, +68): Giant Cooling Shroud + Spinning Violet Turbine!
+    // 3. District 04 Horizon Teaser — GPU Shader Reactor (+12, 0, +68): Giant Cooling Shroud + Spinning Violet Turbine!
     const gpuShroud = new THREE.Mesh(new RoundedBoxGeometry(28, 8.5, 22, 3, 0.5), darkSilicon);
     gpuShroud.position.set(12, 4.25, 68);
     this.horizonGpuRing = new THREE.Mesh(new THREE.TorusGeometry(7.5, 0.35, 10, 36).rotateX(Math.PI / 2), gpuGlowMat);
@@ -498,27 +481,29 @@ export class SectorBuilder {
     this.physics.addBoxObstacle({ id: 'obs_rj_l', x: -3.9, y: 0, z: -28.5, w: 2.2, d: 3.6, height: 5.4 });
     this.physics.addBoxObstacle({ id: 'obs_rj_r', x: 3.9, y: 0, z: -28.5, w: 2.2, d: 3.6, height: 5.4 });
 
-    // District Perimeter Gates on West Edge (CPU Sector Gate unlocks and turns Emerald when District 01 is completed!)
-    this.cpuGateLaserMat = null;
-    for (const [gz, isCpu] of [[6, true], [-14, false]]) {
-      const gateFrame = new THREE.Mesh(new RoundedBoxGeometry(0.6, 3.6, 6.4, 2, 0.08), steelShield);
-      gateFrame.position.set(-29.6, 1.8, gz);
-      const lMat = new THREE.MeshBasicMaterial({
-        color: 0xff8a5c, transparent: true, opacity: 0.26, side: THREE.DoubleSide,
-      });
-      if (isCpu) this.cpuGateLaserMat = lMat;
-      const laser = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 2.8).rotateY(Math.PI / 2), lMat);
-      laser.position.set(-29.5, 1.6, gz);
-      this.group.add(gateFrame, laser);
-      this.physics.addBoxObstacle({ id: `obs_gate_${gz}`, x: -29.6, y: 0, z: gz, w: 0.8, d: 6.4, height: 3.8 });
-    }
-    this.physics.addInteractable({
-      id: 'pcb_cpu_sector_gate',
-      kind: 'portal',
-      x: -28.2, y: 1.2, z: 6,
-      radius: 3.6,
-      label: { ka: 'CPU უბნის კარიბჭე (დაასრულე უბანი / ფინალი)', en: 'CPU District Gate (Chapter Summary / Finale)' },
+    // Open DMI 4.0 Copper Highway Archway on West Edge (x = -29.6, z = 6) connecting District 01 <-> District 02!
+    this.cpuGateLaserMat = new THREE.MeshBasicMaterial({
+      color: 0x58eec6, transparent: true, opacity: 0.34, side: THREE.DoubleSide,
     });
+    const archPillarL = new THREE.Mesh(new RoundedBoxGeometry(0.9, 4.4, 1.1, 2, 0.08), steelShield);
+    archPillarL.position.set(-29.6, 2.2, 2.1);
+    const archPillarR = new THREE.Mesh(new RoundedBoxGeometry(0.9, 4.4, 1.1, 2, 0.08), steelShield);
+    archPillarR.position.set(-29.6, 2.2, 9.9);
+    const archTop = new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.75, 8.9, 2, 0.08), steelShield);
+    archTop.position.set(-29.6, 4.55, 6.0);
+    const archBanner = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 0.75).rotateY(Math.PI / 2), this.cpuGateLaserMat);
+    archBanner.position.set(-29.5, 3.85, 6.0);
+    this.group.add(archPillarL, archPillarR, archTop, archBanner);
+    this.physics.addBoxObstacle({ id: 'obs_dmi_arch_l', x: -29.6, y: 0, z: 2.1, w: 1.0, d: 1.2, height: 4.5 });
+    this.physics.addBoxObstacle({ id: 'obs_dmi_arch_r', x: -29.6, y: 0, z: 9.9, w: 1.0, d: 1.2, height: 4.5 });
+    // Copper DMI Speed-Boost Highway leading straight from NIC Plaza into District 02 VRM Canyon!
+    this.physics.addSpeedZone({ id: 'speed_dmi_nic', ax: -2.0, az: 6, bx: -30.5, bz: 6, width: 3.2, y: 0 });
+
+    // Decorative closed perimeter gate further north at z = -14
+    const northGate = new THREE.Mesh(new RoundedBoxGeometry(0.6, 3.6, 6.4, 2, 0.08), steelShield);
+    northGate.position.set(-29.6, 1.8, -14);
+    this.group.add(northGate);
+    this.physics.addBoxObstacle({ id: 'obs_gate_n14', x: -29.6, y: 0, z: -14, w: 0.8, d: 6.4, height: 3.8 });
 
     // Player spawns at PCIe Bus Terminal facing North (-Z) across the rich Motherboard District!
     this.physics.setSpawn(0, 0.2, 13.5, Math.PI);
@@ -670,10 +655,10 @@ export class SectorBuilder {
       g.add(gate);
       this.physics.addInteractable({
         id: 'warp_portal_cpu',
-        kind: 'portal',
+        kind: 'portal_to_cpu',
         x: st.pos.x, y: st.pos.y + 1.2, z: st.pos.z - 5.4,
         radius: 3.1,
-        label: { ka: 'შემდეგი უბანი პლატაზე: CPU Socket Citadel', en: 'Next Motherboard District: CPU Socket Citadel' },
+        label: { ka: 'პორტალი შემდეგ უბანში: CPU Socket Citadel →', en: 'Warp to District 02: CPU Socket Citadel →' },
       });
     }
   }
@@ -884,6 +869,10 @@ export class SectorBuilder {
     }
 
     const wpId = activeMission && !diag.connected ? activeMission.waypoint : null;
+    this.setActiveWaypoint(wpId);
+  }
+
+  setActiveWaypoint(wpId) {
     this.waypointCurrent = (wpId && this.waypointPos.get(wpId)) || null;
     this.waypointGroup.visible = !!this.waypointCurrent;
   }

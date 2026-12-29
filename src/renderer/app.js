@@ -12,8 +12,11 @@ import { PhysicsWorld } from '../game/engine/Physics.js';
 import { QuestManager } from '../game/engine/QuestManager.js';
 import { SaveStore } from '../game/engine/SaveStore.js';
 import { TelemetryBus } from '../game/engine/TelemetryBus.js';
+import { CpuSim } from '../game/sim/CpuSim.js';
 import { NetworkSim } from '../game/sim/NetworkSim.js';
 import { GameHud } from '../game/ui/GameHud.js';
+import { CPU_ARTIFACTS, CPU_MISSIONS } from '../game/worlds/cpu-citadel/cpuMissions.js';
+import { CPU_STATIONS, CpuDistrictBuilder } from '../game/worlds/cpu-citadel/CpuDistrictBuilder.js';
 import { ARTIFACTS, MISSIONS } from '../game/worlds/network-sector/missions.js';
 import { SectorBuilder, STATIONS } from '../game/worlds/network-sector/SectorBuilder.js';
 
@@ -53,15 +56,18 @@ async function main() {
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
 
-  // 2. Game Core Modules
+  // 2. Game Core Modules (District 01: NIC & Network Nodes + District 02: CPU Socket Citadel!)
   const physics = new PhysicsWorld();
   const networkSim = new NetworkSim();
+  const cpuSim = new CpuSim();
   const questMgr = new QuestManager(MISSIONS, ARTIFACTS);
+  const cpuQuestMgr = new QuestManager(CPU_MISSIONS, CPU_ARTIFACTS);
   const telemetry = new TelemetryBus();
   const audio = new CosmicAudio();
-  const saveStore = new SaveStore(pulse);
+  const saveStore = new SaveStore(pulse, !!init.state?.shotsMode);
 
   const sector = new SectorBuilder(scene, physics);
+  const cpuDistrict = new CpuDistrictBuilder(scene, physics, sector.waypointPos);
   if (init.earth) sector.loadEarthTextures(init.earth, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
 
   const astronaut = new Astronaut();
@@ -69,53 +75,106 @@ async function main() {
 
   const cameraRig = new CameraRig(camera, worldEl);
 
-  // Restore saved progress if available
+  // Restore saved progress (seamlessly upgrades District 01 saves to Multi-District!)
   const saved = await saveStore.load();
-  if (saved && saved.districtVersion === 2) {
+  let activeDistrict = 'nic';
+  if (saved && saved.districtVersion >= 2) {
     networkSim.hydrate(saved.network);
     questMgr.hydrate(saved.quests);
+    if (saved.cpuSim) cpuSim.hydrate(saved.cpuSim);
+    if (saved.cpuQuests) cpuQuestMgr.hydrate(saved.cpuQuests);
     if (saved.cameraMode) cameraRig.setMode(saved.cameraMode);
-    if (saved.player && Number.isFinite(saved.player.x)) {
-      physics.setSpawn(saved.player.x, saved.player.y + 0.25, saved.player.z, saved.player.yaw ?? Math.PI);
+
+    if (questMgr.allCompleted() && !saved.cpuQuests) {
+      // Returning explorer who completed District 01: greet them right at the DMI Highway Gateway into District 02!
+      activeDistrict = 'cpu';
+      physics.setSpawn(-32.2, 0.2, 6.0, -Math.PI * 0.5);
+      cameraRig.yaw = Math.PI * 0.5;
+    } else {
+      if (saved.activeDistrict) activeDistrict = saved.activeDistrict === 'cpu' ? 'cpu' : 'nic';
+      if (saved.player && Number.isFinite(saved.player.x)) {
+        physics.setSpawn(saved.player.x, saved.player.y + 0.25, saved.player.z, saved.player.yaw ?? Math.PI);
+        if (saved.player.x < -30.5) activeDistrict = 'cpu';
+      }
     }
   }
+
+  const updateOverviewCenter = dist => {
+    if (dist === 'cpu') {
+      cameraRig.overviewCenter.set(-72, 4, 18);
+      cameraRig.overviewDist = 72;
+    } else {
+      cameraRig.overviewCenter.set(-4, 2, -26);
+      cameraRig.overviewDist = 78;
+    }
+  };
+  updateOverviewCenter(activeDistrict);
   cameraRig.snapToPlayer(physics.player);
 
-  let prevBridges = { ...networkSim.diagnose().bridges };
-
+  let prevNetBridges = { ...networkSim.diagnose().bridges };
+  let prevCpuBridges = { ...cpuSim.diagnose().bridges };
   let seenVictory = !!saved?.seenVictory;
+  let seenCpuVictory = !!saved?.seenCpuVictory;
 
   const persistProgress = () => saveStore.save({
-    districtVersion: 2,
+    districtVersion: 3,
+    activeDistrict,
     seenVictory,
+    seenCpuVictory,
     network: networkSim.serialize(),
     quests: questMgr.serialize(),
+    cpuSim: cpuSim.serialize(),
+    cpuQuests: cpuQuestMgr.serialize(),
     cameraMode: cameraRig.mode,
     player: { x: physics.player.x, y: physics.player.y, z: physics.player.z, yaw: physics.player.yaw },
   });
 
+  const refreshActiveWaypoint = (netDiag, cpuDiag) => {
+    if (activeDistrict === 'cpu') {
+      const cm = cpuQuestMgr.currentMission();
+      sector.setActiveWaypoint(cm && !cpuDiag.cpuRestored ? cm.waypoint : null);
+    } else {
+      const nm = questMgr.currentMission();
+      sector.setActiveWaypoint(nm && !netDiag.connected ? nm.waypoint : null);
+    }
+  };
+
   const syncWorldAndQuests = (playFeedback = false) => {
-    const diag = networkSim.diagnose();
-    const newlyDone = questMgr.evaluate(diag);
-    sector.syncNetworkState(diag, networkSim.state.dnsDishTarget, questMgr.collectedArtifacts, questMgr.currentMission());
+    const netDiag = networkSim.diagnose();
+    const cpuDiag = cpuSim.diagnose();
+    const newlyNet = questMgr.evaluate(netDiag);
+    const newlyCpu = cpuQuestMgr.evaluate(cpuDiag);
+
+    sector.syncNetworkState(netDiag, networkSim.state.dnsDishTarget, questMgr.collectedArtifacts, questMgr.currentMission());
+    cpuDistrict.syncCpuState(cpuDiag, cpuSim.state.coolerMode, cpuQuestMgr.collectedArtifacts);
+    refreshActiveWaypoint(netDiag, cpuDiag);
 
     if (playFeedback) {
       let bridgeJustLit = false;
-      for (const [k, on] of Object.entries(diag.bridges)) {
-        if (on && !prevBridges[k]) bridgeJustLit = true;
-      }
-      if (diag.connected && newlyDone.some(m => m.id === 'm6_tcp_sanctum')) {
+      for (const [k, on] of Object.entries(netDiag.bridges)) if (on && !prevNetBridges[k]) bridgeJustLit = true;
+      for (const [k, on] of Object.entries(cpuDiag.bridges)) if (on && !prevCpuBridges[k]) bridgeJustLit = true;
+
+      if (cpuDiag.cpuRestored && newlyCpu.some(m => m.id === 'c4_cache_pipeline')) {
+        seenCpuVictory = true;
+        audio.playVictory();
+        hud.toast(hud.CT.allDoneTitle, '+220 XP', 'mint');
+        setTimeout(() => {
+          cameraRig.setFocus(null);
+          astronaut.setScanTarget(null);
+          hud.openVictory('cpu');
+        }, 750);
+      } else if (netDiag.connected && newlyNet.some(m => m.id === 'm6_tcp_sanctum')) {
         seenVictory = true;
         audio.playVictory();
         hud.toast(hud.T.allDoneTitle, '+220 XP', 'mint');
         setTimeout(() => {
           cameraRig.setFocus(null);
           astronaut.setScanTarget(null);
-          hud.openVictory();
+          hud.openVictory('nic');
         }, 750);
-      } else if (newlyDone.length) {
+      } else if (newlyCpu.length || newlyNet.length) {
         audio.playBridgeIgnite();
-        const m = newlyDone.at(-1);
+        const m = (newlyCpu.length ? newlyCpu : newlyNet).at(-1);
         hud.toast(`${hud.T.missionComplete} ${m.title[hud.lang]}`, `+${m.xp} XP · ${hud.T.bridgeUnlocked}`, 'mint');
       } else if (bridgeJustLit) {
         audio.playBridgeIgnite();
@@ -124,30 +183,62 @@ async function main() {
       hud.renderChrome();
       persistProgress();
     }
-    prevBridges = { ...diag.bridges };
-    return diag;
+    prevNetBridges = { ...netDiag.bridges };
+    prevCpuBridges = { ...cpuDiag.bridges };
+    return { netDiag, cpuDiag };
   };
 
-  const warpToActiveStation = () => {
-    const diag = networkSim.diagnose();
-    const targetId = diag.routeOk ? 'relay' : diag.dnsOk ? 'relay' : diag.gatewayOk ? 'dns' : diag.boardExitOk ? 'router' : 'pcb_spawn';
-    const st = STATIONS[targetId] ?? STATIONS.pcb_spawn;
-    physics.setSpawn(st.pos.x, st.pos.y + 0.35, st.pos.z + 1.8, Math.PI);
+  const setActiveDistrict = dist => {
+    const next = dist === 'cpu' ? 'cpu' : 'nic';
+    if (next === activeDistrict) return;
+    activeDistrict = next;
+    updateOverviewCenter(activeDistrict);
+    hud.setDistrict(activeDistrict);
+    refreshActiveWaypoint(networkSim.diagnose(), cpuSim.diagnose());
+  };
+
+  const warpToDistrictCheckpoint = (targetDist = activeDistrict) => {
+    setActiveDistrict(targetDist);
+    if (targetDist === 'cpu') {
+      const cd = cpuSim.diagnose();
+      if (cd.thermalOk && !cd.cpuRestored) {
+        const st = CPU_STATIONS.cpu_cache;
+        physics.setSpawn(st.pos.x + 2.6, st.pos.y + 0.35, st.pos.z, -Math.PI * 0.5);
+      } else if (cd.schedulerOk && !cd.thermalOk) {
+        const st = CPU_STATIONS.cpu_cooler;
+        physics.setSpawn(st.pos.x, st.pos.y + 0.35, st.pos.z - 2.4, 0);
+      } else if (cd.vrmOk) {
+        physics.setSpawn(-66.5, 3.95, 14.0, -Math.PI * 0.5);
+      } else {
+        physics.setSpawn(-32.5, 0.25, 6.0, -Math.PI * 0.5);
+      }
+      cameraRig.yaw = Math.PI * 0.5;
+      hud.toast(hud.CT.warpedCpuToast, CPU_STATIONS.cpu_die.title, 'gold');
+    } else {
+      const diag = networkSim.diagnose();
+      const targetId = diag.routeOk ? 'relay' : diag.dnsOk ? 'relay' : diag.gatewayOk ? 'dns' : diag.boardExitOk ? 'router' : 'pcb_spawn';
+      const st = STATIONS[targetId] ?? STATIONS.pcb_spawn;
+      physics.setSpawn(st.pos.x, st.pos.y + 0.35, st.pos.z + 1.8, Math.PI);
+      cameraRig.yaw = 0;
+      hud.toast(hud.T.warpedToast, st.title, 'cyan');
+    }
     physics.player.fuel = physics.player.maxFuel;
     hud.closeModals();
     cameraRig.snapToPlayer(physics.player);
-    hud.toast(hud.T.warpedToast, st.title, 'cyan');
     persistProgress();
   };
 
   const hud = new GameHud({
     cameraRig,
     networkSim,
+    cpuSim,
     questMgr,
+    cpuQuestMgr,
     audio,
     callbacks: {
       action: name => pulse?.action(name),
-      warpToStation: warpToActiveStation,
+      warpToStation: () => warpToDistrictCheckpoint(activeDistrict),
+      switchDistrict: dist => warpToDistrictCheckpoint(dist),
       toggleLive: async on => {
         if (pulse?.setLiveTelemetry) {
           const st = await pulse.setLiveTelemetry(on);
@@ -162,16 +253,29 @@ async function main() {
         if (!after.lanOk && !before.lanOk && hud.activeConsole === 'switch') audio.playError();
         else audio.playClick();
       },
+      mutateCpu: fn => {
+        fn();
+        syncWorldAndQuests(true);
+        audio.playClick();
+      },
       resetGame: async () => {
         await saveStore.clear();
         seenVictory = false;
+        seenCpuVictory = false;
         networkSim.reset();
+        cpuSim.reset();
         questMgr.reset();
+        cpuQuestMgr.reset();
+        activeDistrict = 'nic';
+        updateOverviewCenter('nic');
+        hud.setDistrict('nic');
         physics.setSpawn(0, 0.2, 13.5, Math.PI);
+        cameraRig.yaw = 0;
         cameraRig.setFocus(null);
         cameraRig.setMode('chase');
         cameraRig.snapToPlayer(physics.player);
-        prevBridges = { ...networkSim.diagnose().bridges };
+        prevNetBridges = { ...networkSim.diagnose().bridges };
+        prevCpuBridges = { ...cpuSim.diagnose().bridges };
         syncWorldAndQuests(false);
         hud.closeModals();
         hud.renderChrome();
@@ -183,12 +287,17 @@ async function main() {
     },
   });
 
+  hud.setDistrict(activeDistrict);
   hud.setAppState(init.state);
-  const initDiag = syncWorldAndQuests(false);
-  if (initDiag.connected && !seenVictory) {
+  const { netDiag: initNetDiag, cpuDiag: initCpuDiag } = syncWorldAndQuests(false);
+  if (initCpuDiag.cpuRestored && !seenCpuVictory) {
+    seenCpuVictory = true;
+    persistProgress();
+    setTimeout(() => { audio.playVictory(); hud.openVictory('cpu'); }, 500);
+  } else if (initNetDiag.connected && !seenVictory) {
     seenVictory = true;
     persistProgress();
-    setTimeout(() => { audio.playVictory(); hud.openVictory(); }, 500);
+    setTimeout(() => { audio.playVictory(); hud.openVictory('nic'); }, 500);
   }
 
   if (pulse) {
@@ -233,14 +342,22 @@ async function main() {
       audio.playBridgeIgnite();
       hud.toast(hud.T.surgeFixedToast, '', 'mint');
       syncWorldAndQuests(true);
+    } else if (it.kind === 'field_switch' && it.data === 'vrm_balance') {
+      cpuSim.toggleVrm(true);
+      audio.playBridgeIgnite();
+      hud.toast(hud.CT.vrmFixedToast, '', 'mint');
+      syncWorldAndQuests(true);
     } else if (it.kind === 'console') {
       cameraRig.setFocus(focusVec, astroVec);
       astronaut.setScanTarget(focusVec);
       hud.openConsole(it.data);
+    } else if (it.kind === 'portal_to_cpu') {
+      audio.playBridgeIgnite();
+      warpToDistrictCheckpoint('cpu');
     } else if (it.kind === 'portal') {
       if (questMgr.allCompleted()) {
         audio.playVictory();
-        hud.openVictory();
+        hud.openVictory('nic');
       } else {
         audio.playClick();
         hud.toast(hud.T.portalToast, '', 'gold');
@@ -277,7 +394,7 @@ async function main() {
     if (e.code === 'KeyT') {
       e.preventDefault();
       audio.playJump();
-      warpToActiveStation();
+      warpToDistrictCheckpoint(activeDistrict);
       return;
     }
     if (e.code === 'KeyV') {
@@ -312,13 +429,11 @@ async function main() {
     prevTime = now;
     clock += dt;
 
-    // Smooth keyboard yaw rotation with Q / E when not near interactable? Keep Q/ArrowLeft/Right for camera orbit!
     if (!hud.isModalOpen()) {
       const turn = (keys.has('KeyQ') ? 1 : 0) - (keys.has('KeyR') ? 1 : 0);
       if (turn) cameraRig.yaw += turn * dt * 1.9;
     }
 
-    // Build camera-relative movement vector
     let moveX = 0, moveZ = 0;
     if (!hud.isModalOpen()) {
       const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
@@ -338,19 +453,26 @@ async function main() {
     });
     jumpQueued = false;
 
+    // Seamless Motherboard District Border Detection (x = -30 DMI Highway Archway!)
+    if (physics.player.x < -30.5 && activeDistrict !== 'cpu') {
+      setActiveDistrict('cpu');
+    } else if (physics.player.x > -29.2 && activeDistrict !== 'nic') {
+      setActiveDistrict('nic');
+    }
+
     if (stepRes.launched) {
       audio.playBridgeIgnite();
       hud.toast(hud.T.jumpPadToast, '', 'mint');
     }
     if (stepRes.shocked) {
       audio.playError();
-      hud.toast(hud.T.surgeHitToast, '', 'gold');
+      hud.toast(activeDistrict === 'cpu' ? hud.CT.vrmShockToast : hud.T.surgeHitToast, '', 'gold');
     }
 
-    // Handle newly picked Codex Artifacts!
+    // Handle newly picked Codex Artifacts across BOTH Districts!
     if (stepRes.picked.length) {
       for (const col of stepRes.picked) {
-        const art = questMgr.collectArtifact(col.id);
+        const art = questMgr.collectArtifact(col.id) ?? cpuQuestMgr.collectArtifact(col.id);
         if (art) {
           audio.playArtifact();
           hud.toast(hud.T.artifactFound, `${art.title[hud.lang]} (+${art.xp} XP)`, 'gold');
@@ -361,7 +483,6 @@ async function main() {
       persistProgress();
     }
 
-    // Handle Space Autopilot Rescue notification
     if (physics.player.rescuedCount !== lastRescueCount) {
       lastRescueCount = physics.player.rescuedCount;
       audio.playJump();
@@ -377,6 +498,7 @@ async function main() {
     astronaut.update(clock, dt, physics.player);
     cameraRig.update(dt, physics.player, physics);
     sector.update(clock, dt, camera, telem);
+    cpuDistrict.update(clock, dt);
     audio.updateFrame(dt, physics.player);
     hud.updateFrame(physics.player, nearest, telem, camera, innerWidth, innerHeight);
 
@@ -393,14 +515,18 @@ async function main() {
   window.pulseDebug = {
     physics,
     networkSim,
+    cpuSim,
     questMgr,
+    cpuQuestMgr,
     cameraRig,
     sector,
+    cpuDistrict,
     astronaut,
     hud,
     telemetry,
     syncWorldAndQuests,
     interactWithNearest,
+    warpToDistrictCheckpoint,
   };
 
   requestAnimationFrame(loop);

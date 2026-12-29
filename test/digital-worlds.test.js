@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PhysicsWorld } from '../src/game/engine/Physics.js';
 import { QuestManager } from '../src/game/engine/QuestManager.js';
+import { CpuSim, PIPELINE_ORDER } from '../src/game/sim/CpuSim.js';
 import { GATEWAY_IP, NetworkSim, SANCTUM_IP } from '../src/game/sim/NetworkSim.js';
+import { CPU_ARTIFACTS, CPU_MISSIONS, CPU_NPCS, CPU_UI_TEXT } from '../src/game/worlds/cpu-citadel/cpuMissions.js';
 import { ARTIFACTS, MISSIONS, NPCS, UI_TEXT } from '../src/game/worlds/network-sector/missions.js';
 
 test('NetworkSim enforces LAN IP conflict, H5007NL Surge Isolation, Gateway, DNS, TTL loops, and TCP Handshake', () => {
@@ -119,4 +121,82 @@ test('All 6 District Missions and Single-Screen Bilingual Briefings match 100%',
     assert.ok(npc.name.ka && npc.name.en);
     assert.ok(npc.summary.ka && npc.summary.en);
   }
+});
+
+test('District 02 CpuSim enforces 7-Phase VRM, P/E Core Scheduling, 98C Thermal Throttling, L3 Cache & 4-Stage Pipeline', () => {
+  const cpu = new CpuSim();
+  const cq = new QuestManager(CPU_MISSIONS, CPU_ARTIFACTS);
+  assert.equal(CPU_MISSIONS.length, 4);
+  assert.equal(CPU_ARTIFACTS.length, 5);
+
+  // 1. Initial state: VRM unbalanced, Core P0 jammed at 100%, clock throttled
+  let d = cpu.diagnose();
+  assert.equal(d.vrmOk, false);
+  assert.equal(d.coreLoads.p0, 100);
+  assert.equal(d.schedulerOk, false);
+
+  // Stabilize 7-phase VRM
+  d = cpu.toggleVrm(true);
+  assert.equal(d.vrmOk, true);
+  assert.equal(d.bridges.socket_ramp, true);
+
+  // 2. Putting background task on P-core warns bg_on_pcore; putting heavy task on E-core warns heavy_on_ecore
+  cpu.assignTaskCore('ui', 'p0');
+  cpu.assignTaskCore('physics', 'p1');
+  cpu.assignTaskCore('encode', 'p2');
+  d = cpu.assignTaskCore('bg', 'p3');
+  assert.equal(d.schedulerOk, false);
+  assert.equal(d.schedulerReason, 'bg_on_pcore');
+
+  cpu.assignTaskCore('encode', 'e5');
+  d = cpu.assignTaskCore('bg', 'e4');
+  assert.equal(d.schedulerOk, false);
+  assert.equal(d.schedulerReason, 'heavy_on_ecore');
+
+  // Optimal P/E hybrid assignment -> parallel load heats die to 98C & triggers thermal throttling (2.1 GHz)!
+  d = cpu.assignTaskCore('encode', 'p2');
+  assert.equal(d.schedulerOk, true);
+  assert.equal(d.bridges.heatpipe_walk, true);
+  assert.equal(d.tempC, 98);
+  assert.equal(d.throttling, true);
+  assert.equal(d.ghz, 2.1);
+
+  // 3. Engage Turbo PWM Cooler -> drops die temp to 56C & unlocks L3 Cache Bridge
+  d = cpu.setCoolerMode('turbo');
+  assert.equal(d.tempC, 56);
+  assert.equal(d.throttling, false);
+  assert.equal(d.thermalOk, true);
+  assert.equal(d.bridges.cache_bridge, true);
+
+  // 4. Enable L3 Cache Prefetcher & align Fetch -> Decode -> Execute -> Writeback pipeline
+  cpu.setCachePrefetch(true);
+  d = cpu.setPipelineOrder([...PIPELINE_ORDER]);
+  assert.equal(d.cacheHitPct, 97);
+  assert.equal(d.pipelineOk, true);
+  assert.equal(d.cpuRestored, true);
+  assert.equal(d.ghz, 5.2);
+  assert.equal(d.ipc, 4.2);
+
+  cq.evaluate(d);
+  assert.equal(cq.allCompleted(), true);
+
+  // Bilingual parity + high-tier rank check + LGA Socket 6-step staircase climb check
+  const shape = (v, at = '') => (typeof v === 'object' && v !== null
+    ? Object.entries(v).flatMap(([k, x]) => shape(x, `${at}.${k}`))
+    : [`${at}:${typeof v}`]);
+  assert.deepEqual(shape(CPU_UI_TEXT.en), shape(CPU_UI_TEXT.ka));
+  assert.ok(CPU_NPCS.kronos.summary.ka && CPU_NPCS.kronos.summary.en);
+  assert.equal(QuestManager.rankForXp(2250, 'en').title, 'Supreme Motherboard Architect');
+
+  const cpuPhys = new PhysicsWorld();
+  cpuPhys.addBoxDeck({ id: 'pcb_cpu', x: -63, y: 0, z: 10, w: 66, d: 52 });
+  cpuPhys.addBoxDeck({ id: 'citadel', x: -76, y: 3.6, z: 14, w: 28, d: 28, thickness: 3.6 });
+  for (let i = 0; i < 6; i++) {
+    const sy = (i + 1) * 0.52;
+    const sx = -54.35 - i * 1.40;
+    cpuPhys.addBoxDeck({ id: `st_cpu_${i}`, x: sx, y: sy, z: 14, w: 1.75, d: 4.4, thickness: sy });
+  }
+  cpuPhys.setSpawn(-52.2, 0.05, 14, -Math.PI * 0.5);
+  for (let i = 0; i < 80; i++) cpuPhys.step(0.03, { moveX: -1, moveZ: 0 });
+  assert.ok(cpuPhys.player.y >= 3.55, `expected LGA staircase climb to y=3.60, got y=${cpuPhys.player.y}`);
 });

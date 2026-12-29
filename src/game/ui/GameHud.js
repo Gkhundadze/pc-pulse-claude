@@ -1,26 +1,38 @@
 import { h, icon } from '../../renderer/format.js';
 import { CAMERA_MODES } from '../engine/CameraRig.js';
+import { QuestManager } from '../engine/QuestManager.js';
+import { PIPELINE_ORDER } from '../sim/CpuSim.js';
 import { GATEWAY_IP, ORIGIN_IP, SANCTUM_DOMAIN, SANCTUM_IP } from '../sim/NetworkSim.js';
+import { CPU_ARTIFACTS, CPU_MISSIONS, CPU_NPCS, CPU_UI_TEXT } from '../worlds/cpu-citadel/cpuMissions.js';
+import { CPU_STATIONS } from '../worlds/cpu-citadel/CpuDistrictBuilder.js';
 import { ARTIFACTS, MISSIONS, NPCS, UI_TEXT } from '../worlds/network-sector/missions.js';
 import { STATIONS } from '../worlds/network-sector/SectorBuilder.js';
 
 const $ = id => document.getElementById(id);
+const ALL_ARTIFACTS = [
+  ...ARTIFACTS.map(a => ({ ...a, district: 'nic' })),
+  ...CPU_ARTIFACTS.map(a => ({ ...a, district: 'cpu' })),
+];
 
 export class GameHud {
-  constructor({ cameraRig, networkSim, questMgr, audio, callbacks }) {
+  constructor({ cameraRig, networkSim, cpuSim, questMgr, cpuQuestMgr, audio, callbacks }) {
     this.cameraRig = cameraRig;
     this.networkSim = networkSim;
+    this.cpuSim = cpuSim;
     this.questMgr = questMgr;
+    this.cpuQuestMgr = cpuQuestMgr;
     this.audio = audio;
     this.cb = callbacks;
 
     this.lang = 'ka';
     this.muted = false;
     this.livePulse = false;
-    this.briefingNpcId = null; // null = closed, or 'aria' | 'hop' | 'echo' | 'overview'
+    this.activeDistrict = 'nic'; // 'nic' (District 01) | 'cpu' (District 02)
+    this.briefingNpcId = null;   // null = closed, or 'aria' | 'hop' | 'echo' | 'kronos' | 'overview'
     this.activeConsole = null;
+    this.selectedPipeIdx = null;
     this.codexOpen = false;
-    this.victoryOpen = false;
+    this.victoryDistrict = null; // null = closed, or 'nic' | 'cpu'
     this.stationMarkers = new Map();
 
     this.buildStationMarkers();
@@ -28,9 +40,31 @@ export class GameHud {
   }
 
   get T() { return UI_TEXT[this.lang] ?? UI_TEXT.ka; }
+  get CT() { return CPU_UI_TEXT[this.lang] ?? CPU_UI_TEXT.ka; }
+  get victoryOpen() { return !!this.victoryDistrict; }
+
+  totalXp() {
+    return this.questMgr.xp + (this.cpuQuestMgr?.xp ?? 0);
+  }
+
+  collectedArtifactCount() {
+    return this.questMgr.collectedArtifacts.size + (this.cpuQuestMgr?.collectedArtifacts.size ?? 0);
+  }
+
+  hasArtifact(id) {
+    return this.questMgr.collectedArtifacts.has(id) || !!this.cpuQuestMgr?.collectedArtifacts.has(id);
+  }
 
   isModalOpen() {
-    return !!(this.briefingNpcId || this.activeConsole || this.codexOpen || this.victoryOpen);
+    return !!(this.briefingNpcId || this.activeConsole || this.codexOpen || this.victoryDistrict);
+  }
+
+  setDistrict(district) {
+    const next = district === 'cpu' ? 'cpu' : 'nic';
+    if (next !== this.activeDistrict) {
+      this.activeDistrict = next;
+      this.renderChrome();
+    }
   }
 
   setAppState(st) {
@@ -45,7 +79,7 @@ export class GameHud {
       if (this.briefingNpcId) this.renderBriefing();
       if (this.activeConsole) this.renderConsole();
       if (this.codexOpen) this.renderCodex();
-      if (this.victoryOpen) this.renderVictory();
+      if (this.victoryDistrict) this.renderVictory();
     }
   }
 
@@ -53,32 +87,40 @@ export class GameHud {
     const box = $('world-markers');
     box.replaceChildren();
     this.stationMarkers.clear();
-    for (const st of Object.values(STATIONS)) {
-      const el = h('div', { class: 'st-marker gone', style: `--st:${st.color}` }, h('b', {}, st.title));
-      box.append(el);
-      this.stationMarkers.set(st.id, { el, st });
+    for (const [district, list] of [['nic', Object.values(STATIONS)], ['cpu', Object.values(CPU_STATIONS)]]) {
+      for (const st of list) {
+        const el = h('div', { class: 'st-marker gone', style: `--st:${st.color}` }, h('b', {}, st.title));
+        box.append(el);
+        this.stationMarkers.set(`${district}:${st.id}`, { el, st, district });
+      }
     }
   }
 
   renderChrome() {
     const T = this.T;
-    const rk = this.questMgr.rank(this.lang);
-    const curM = this.questMgr.currentMission();
-    const allDone = this.questMgr.allCompleted();
-    const artCount = `${this.questMgr.collectedArtifacts.size}/${ARTIFACTS.length}`;
+    const CT = this.CT;
+    const isCpu = this.activeDistrict === 'cpu';
+    const activeQ = isCpu ? this.cpuQuestMgr : this.questMgr;
+    const activeMissions = isCpu ? CPU_MISSIONS : MISSIONS;
+    const DT = isCpu ? CT : T;
+
+    const rk = QuestManager.rankForXp(this.totalXp(), this.lang);
+    const curM = activeQ.currentMission();
+    const allDone = activeQ.allCompleted();
+    const artCount = `${this.collectedArtifactCount()}/${ALL_ARTIFACTS.length}`;
 
     this.fuelFill = h('i', {});
     this.telemLine = h('small', { class: 'telem-line' }, '');
 
     // Clicking the Mission Card opens the full-screen single-view Mission Briefing Modal!
     const missionBlock = allDone
-      ? h('button', { class: 'mission-card done', onclick: () => this.openVictory() },
+      ? h('button', { class: 'mission-card done', onclick: () => this.openVictory(this.activeDistrict) },
           h('div', { class: 'mc-tag' }, '🏆 ', T.finaleBtn),
-          h('h2', {}, T.allDoneTitle),
-          h('p', {}, T.allDoneSub),
+          h('h2', {}, DT.allDoneTitle),
+          h('p', {}, DT.allDoneSub),
         )
-      : h('button', { class: 'mission-card', onclick: () => this.openBriefing('overview') },
-          h('div', { class: 'mc-tag' }, icon('compass'), ' ', T.missionTag, ` (${this.questMgr.completedMissions.size + 1}/${MISSIONS.length})`),
+      : h('button', { class: 'mission-card', onclick: () => this.openBriefing(isCpu ? 'kronos' : 'overview') },
+          h('div', { class: 'mc-tag' }, icon('compass'), ' ', T.missionTag, ` (${activeQ.completedMissions.size + 1}/${activeMissions.length})`),
           h('h2', {}, curM.title[this.lang]),
           h('p', {}, curM.objective[this.lang]),
         );
@@ -87,7 +129,7 @@ export class GameHud {
       h('div', { class: 'explorer-card' },
         h('div', { class: 'ex-head' },
           h('div', {},
-            h('span', { class: 'sector-kicker' }, T.sectorName),
+            h('span', { class: 'sector-kicker' }, DT.sectorName),
             h('h1', {}, rk.title),
           ),
           h('div', { class: 'xp-pill' }, `${rk.xp} XP`),
@@ -101,6 +143,17 @@ export class GameHud {
         this.telemLine,
       ),
       missionBlock,
+    );
+
+    const distGroup = h('div', { class: 'dist-group', role: 'group' },
+      h('button', {
+        class: `bar-pill${!isCpu ? ' on' : ''}`,
+        onclick: () => { this.audio.playJump(); this.cb.switchDistrict?.('nic'); },
+      }, this.questMgr.allCompleted() ? `✓ ${CT.dist1Pill}` : CT.dist1Pill),
+      h('button', {
+        class: `bar-pill${isCpu ? ' on' : ''}`,
+        onclick: () => { this.audio.playJump(); this.cb.switchDistrict?.('cpu'); },
+      }, this.cpuQuestMgr.allCompleted() ? `✓ ${CT.dist2Pill}` : CT.dist2Pill),
     );
 
     const camGroup = h('div', { class: 'cam-group', role: 'group' },
@@ -140,10 +193,10 @@ export class GameHud {
 
     const finaleBtn = allDone ? h('button', {
       class: `bar-pill finale-pill${this.victoryOpen ? ' on' : ''}`,
-      onclick: () => { this.audio.playVictory(); this.openVictory(); },
+      onclick: () => { this.audio.playVictory(); this.openVictory(this.activeDistrict); },
     }, T.finaleBtn) : null;
 
-    $('hud-bar').replaceChildren(camGroup, ...(finaleBtn ? [finaleBtn] : []), briefBtn, liveBtn, warpBtn, codexBtn, resetBtn, muteBtn, langBtn, fullBtn, minBtn, quitBtn);
+    $('hud-bar').replaceChildren(distGroup, camGroup, ...(finaleBtn ? [finaleBtn] : []), briefBtn, liveBtn, warpBtn, codexBtn, resetBtn, muteBtn, langBtn, fullBtn, minBtn, quitBtn);
     $('controls-bar').textContent = T.controlsHint;
   }
 
@@ -185,8 +238,9 @@ export class GameHud {
       const p3 = o.st.pos.clone();
       p3.y += 4.5;
       const dist = camera.position.distanceTo(p3);
+      const inFocusDistrict = o.district === this.activeDistrict || dist < 44;
       p3.project(camera);
-      const onScreen = p3.z < 1 && Math.abs(p3.x) < 0.94 && Math.abs(p3.y) < 0.90 && (this.cameraRig.mode !== 'chase' || dist > 10);
+      const onScreen = inFocusDistrict && p3.z < 1 && Math.abs(p3.x) < 0.94 && Math.abs(p3.y) < 0.90 && (this.cameraRig.mode !== 'chase' || dist > 10);
       o.el.classList.toggle('gone', !onScreen);
       if (onScreen) {
         const sx = (p3.x * 0.5 + 0.5) * w;
@@ -207,7 +261,7 @@ export class GameHud {
   // ------------------------------------------------------------------ Single-Screen Unified Mission & NPC Briefing Modal!
   toggleBriefing() {
     if (this.briefingNpcId) { this.closeModals(); return; }
-    this.openBriefing('overview');
+    this.openBriefing(this.activeDistrict === 'cpu' ? 'kronos' : 'overview');
   }
 
   openBriefing(npcIdOrOverview = 'overview') {
@@ -215,9 +269,12 @@ export class GameHud {
     $('console-modal').hidden = true;
     this.codexOpen = false;
     $('codex-modal').hidden = true;
+    this.victoryDistrict = null;
+    $('victory-modal').hidden = true;
 
     this.briefingNpcId = npcIdOrOverview;
     if (NPCS[npcIdOrOverview]) this.questMgr.recordNpcTalk(npcIdOrOverview);
+    if (CPU_NPCS[npcIdOrOverview]) this.cpuQuestMgr.recordNpcTalk(npcIdOrOverview);
     this.audio.playClick();
     this.renderChrome();
     this.renderBriefing();
@@ -228,11 +285,15 @@ export class GameHud {
     if (!this.briefingNpcId) { wrap.hidden = true; return; }
     wrap.hidden = false;
 
-    const npc = NPCS[this.briefingNpcId] ?? NPCS.aria;
-    const curM = this.questMgr.currentMission();
+    const isCpu = !!CPU_NPCS[this.briefingNpcId] || (this.briefingNpcId === 'overview' && this.activeDistrict === 'cpu');
+    const npc = isCpu ? (CPU_NPCS[this.briefingNpcId] ?? CPU_NPCS.kronos) : (NPCS[this.briefingNpcId] ?? NPCS.aria);
+    const activeQ = isCpu ? this.cpuQuestMgr : this.questMgr;
+    const missionsList = isCpu ? CPU_MISSIONS : MISSIONS;
+    const DT = isCpu ? this.CT : this.T;
+    const curM = activeQ.currentMission();
 
-    const missionRows = MISSIONS.map(m => {
-      const done = this.questMgr.completedMissions.has(m.id);
+    const missionRows = missionsList.map(m => {
+      const done = activeQ.completedMissions.has(m.id);
       const active = !done && curM?.id === m.id;
       return h('div', { class: `br-step${done ? ' done' : active ? ' active' : ''}` },
         h('span', { class: 'br-badge' }, done ? '✓' : active ? '▶' : '•'),
@@ -251,7 +312,7 @@ export class GameHud {
         h('div', { class: 'br-speaker', style: `--npc:${npc.color}` },
           h('span', { class: 'dlg-orb' }),
           h('div', {},
-            h('span', { class: 'sector-kicker' }, this.T.sectorName),
+            h('span', { class: 'sector-kicker' }, DT.sectorName),
             h('h2', {}, npc.name[this.lang]),
           ),
         ),
@@ -260,7 +321,7 @@ export class GameHud {
       h('div', { class: 'br-grid' },
         h('div', { class: 'br-story' },
           h('p', { class: 'br-lead' }, npc.summary[this.lang]),
-          h('div', { class: 'br-note' }, this.T.briefingDistrictNote),
+          h('div', { class: 'br-note' }, DT.briefingDistrictNote),
         ),
         h('div', { class: 'br-roadmap' },
           h('h3', {}, this.T.briefingRoadmap),
@@ -276,14 +337,17 @@ export class GameHud {
     wrap.onclick = () => this.closeModals();
   }
 
-  // ------------------------------------------------------------------ Hologram Puzzle Consoles
+  // ------------------------------------------------------------------ Hologram Puzzle Consoles (District 01 + District 02)
   openConsole(kind) {
     this.briefingNpcId = null;
     $('briefing-modal').hidden = true;
     this.codexOpen = false;
     $('codex-modal').hidden = true;
+    this.victoryDistrict = null;
+    $('victory-modal').hidden = true;
 
     this.activeConsole = kind;
+    this.selectedPipeIdx = null;
     this.audio.playClick();
     this.renderConsole();
   }
@@ -295,8 +359,10 @@ export class GameHud {
     wrap.hidden = false;
 
     const P = this.T.puzzles;
+    const CP = this.CT.puzzles;
     const s = this.networkSim.state;
     const diag = this.networkSim.diagnose();
+    const isCpuConsole = kind.startsWith('cpu_');
 
     let title = '', desc = '', content = null;
 
@@ -439,9 +505,151 @@ export class GameHud {
         ),
         diag.connected ? h('div', { class: 'pz-status ok' }, P.sanctumDone) : '',
       );
+    } else if (kind === 'cpu_sched') {
+      title = CP.schedTitle;
+      desc = CP.schedDesc;
+      const cs = this.cpuSim.state;
+      const cd = this.cpuSim.diagnose();
+      const cores = ['p0', 'p1', 'p2', 'p3', 'e4', 'e5', 'e6', 'e7'];
+
+      const coreBarGrid = h('div', { class: 'core-grid' },
+        ...cores.map(cid => {
+          const load = cd.coreLoads[cid] ?? 0;
+          const isP = cid.startsWith('p');
+          return h('div', { class: `core-cell ${isP ? 'pcore' : 'ecore'}${load >= 95 ? ' overload' : ''}` },
+            h('b', {}, cid.toUpperCase()),
+            h('div', { class: 'core-meter' }, h('i', { style: `height:${Math.max(8, load)}%` })),
+            h('small', {}, `${load}%`),
+          );
+        }),
+      );
+
+      const taskRows = Object.entries(CP.tasks).map(([tKey, [tName, tHint]]) => h('div', { class: 'sched-row' },
+        h('div', { class: 'sched-meta' }, h('b', {}, tName), h('small', {}, tHint)),
+        h('div', { class: 'core-chips' },
+          ...cores.map(cid => {
+            const isP = cid.startsWith('p');
+            return h('button', {
+              class: `core-chip ${isP ? 'p' : 'e'}${cs.taskCores[tKey] === cid ? ' on' : ''}`,
+              onclick: () => {
+                this.cb.mutateCpu(() => this.cpuSim.assignTaskCore(tKey, cid));
+                this.renderConsole();
+              },
+            }, cid.toUpperCase());
+          }),
+        ),
+      ));
+
+      const statusMsg = cd.schedulerOk
+        ? CP.schedOk
+        : cd.schedulerReason === 'vrm_unstable'
+          ? this.CT.vrmShockToast
+          : cd.schedulerReason === 'bg_on_pcore'
+            ? CP.schedErrBg
+            : cd.schedulerReason === 'heavy_on_ecore'
+              ? CP.schedErrHeavy
+              : CP.schedErrCollision;
+
+      content = h('div', { class: 'pz-body' },
+        coreBarGrid,
+        ...taskRows,
+        h('div', { class: `pz-status ${cd.schedulerOk ? 'ok' : cd.schedulerReason === 'core_collision_bottleneck' ? 'bad' : 'warn'}` }, statusMsg),
+      );
+    } else if (kind === 'cpu_cooler') {
+      title = CP.coolerTitle;
+      desc = CP.coolerDesc;
+      const cs = this.cpuSim.state;
+      const cd = this.cpuSim.diagnose();
+
+      content = h('div', { class: 'pz-body' },
+        h('div', { class: `therm-banner${cd.throttling ? ' hot' : ''}` },
+          h('span', {}, `🌡 CPU DIE: ${cd.tempC}°C`),
+          h('span', {}, `⚡ CLOCK: ${cd.ghz.toFixed(1)} GHz`),
+          h('span', {}, cd.throttling ? '⚠ THERMAL THROTTLING' : '✓ BOOST UNLOCKED'),
+        ),
+        h('div', { class: 'pz-stack' },
+          ...['off', 'silent', 'turbo'].map(mode => h('button', {
+            class: `pz-row-btn${cs.coolerMode === mode ? ' on' : ''}`,
+            onclick: () => {
+              this.cb.mutateCpu(() => this.cpuSim.setCoolerMode(mode));
+              this.renderConsole();
+            },
+          }, CP.coolerModes[mode])),
+        ),
+        h('div', { class: `pz-status ${cd.thermalOk ? 'ok' : 'warn'}` }, cd.thermalOk ? CP.coolerOk : CP.coolerWarn),
+      );
+    } else if (kind === 'cpu_cache') {
+      title = CP.cacheTitle;
+      desc = CP.cacheDesc;
+      const cs = this.cpuSim.state;
+      const cd = this.cpuSim.diagnose();
+
+      const onStageClick = idx => {
+        if (this.selectedPipeIdx === null) {
+          this.selectedPipeIdx = idx;
+          this.audio.playClick();
+          this.renderConsole();
+        } else if (this.selectedPipeIdx === idx) {
+          this.selectedPipeIdx = null;
+          this.renderConsole();
+        } else {
+          const a = this.selectedPipeIdx;
+          this.selectedPipeIdx = null;
+          this.cb.mutateCpu(() => this.cpuSim.swapPipelineStage(a, idx));
+          this.renderConsole();
+        }
+      };
+
+      const pipeCards = cs.pipeline.map((stKey, idx) => {
+        const isMatch = PIPELINE_ORDER[idx] === stKey;
+        const isSel = this.selectedPipeIdx === idx;
+        return h('div', {
+          class: `pipe-stage${isSel ? ' sel' : isMatch ? ' match' : ''}`,
+          onclick: () => onStageClick(idx),
+        },
+        h('small', {}, `STAGE ${idx + 1} ${isMatch ? '✓' : ''}`),
+        h('b', {}, CP.pipeNames[stKey] ?? stKey.toUpperCase()),
+        h('div', { class: 'pipe-nudges' },
+          idx > 0 ? h('button', {
+            class: 'pipe-nudge',
+            onclick: e => {
+              e.stopPropagation();
+              this.selectedPipeIdx = null;
+              this.cb.mutateCpu(() => this.cpuSim.swapPipelineStage(idx, idx - 1));
+              this.renderConsole();
+            },
+          }, '◀') : '',
+          idx < 3 ? h('button', {
+            class: 'pipe-nudge',
+            onclick: e => {
+              e.stopPropagation();
+              this.selectedPipeIdx = null;
+              this.cb.mutateCpu(() => this.cpuSim.swapPipelineStage(idx, idx + 1));
+              this.renderConsole();
+            },
+          }, '▶') : '',
+        ));
+      });
+
+      content = h('div', { class: 'pz-body' },
+        h('button', {
+          class: `reactor-toggle${cs.cachePrefetch ? ' on' : ''}`,
+          onclick: () => {
+            this.cb.mutateCpu(() => this.cpuSim.setCachePrefetch(!cs.cachePrefetch));
+            this.renderConsole();
+          },
+        }, cs.cachePrefetch ? CP.cacheToggleOn : CP.cacheToggleOff),
+        h('label', { class: 'pz-lbl' }, CP.pipeLabel),
+        h('div', { class: 'pipe-grid' }, ...pipeCards),
+        h('div', { class: 'trace-box' },
+          h('small', {}, 'CPU THROUGHPUT TELEMETRY:'),
+          h('code', {}, `${cd.ghz.toFixed(1)} GHz  ·  ${cd.ipc} IPC  ·  L3 SRAM Hit Rate: ${cd.cacheHitPct}%`),
+        ),
+        h('div', { class: `pz-status ${cd.pipelineOk ? 'ok' : 'warn'}` }, cd.pipelineOk ? CP.cacheOk : CP.cacheWarn),
+      );
     }
 
-    const card = h('div', { class: 'console-card', onclick: e => e.stopPropagation() },
+    const card = h('div', { class: `console-card${isCpuConsole ? ' cpu-wide' : ''}`, onclick: e => e.stopPropagation() },
       h('header', { class: 'modal-head' },
         h('h2', {}, title),
         h('button', { class: 'bar-icon', onclick: () => this.closeModals() }, icon('close')),
@@ -456,13 +664,15 @@ export class GameHud {
     wrap.onclick = () => this.closeModals();
   }
 
-  // ------------------------------------------------------------------ Explorer Codex Modal
+  // ------------------------------------------------------------------ Explorer Codex Modal (All 11 Artifacts Across Districts!)
   toggleCodex() {
     if (this.codexOpen) { this.closeModals(); return; }
     this.briefingNpcId = null;
     $('briefing-modal').hidden = true;
     this.activeConsole = null;
     $('console-modal').hidden = true;
+    this.victoryDistrict = null;
+    $('victory-modal').hidden = true;
     this.codexOpen = true;
     this.renderChrome();
     this.renderCodex();
@@ -473,12 +683,14 @@ export class GameHud {
     if (!this.codexOpen) { wrap.hidden = true; return; }
     wrap.hidden = false;
 
-    const cards = ARTIFACTS.map(art => {
-      const unlocked = this.questMgr.collectedArtifacts.has(art.id);
+    const cards = ALL_ARTIFACTS.map(art => {
+      const unlocked = this.hasArtifact(art.id);
+      const isCpu = art.district === 'cpu';
       return h('div', { class: `codex-card${unlocked ? ' unlocked' : ' locked'}` },
         h('div', { class: 'cx-top' },
           h('span', { class: 'cx-gem' }, unlocked ? '◆' : '◇'),
           h('b', {}, unlocked ? art.title[this.lang] : '???'),
+          h('span', { class: `cx-dist${isCpu ? ' cpu' : ''}` }, isCpu ? '02·CPU' : '01·NIC'),
           h('small', {}, `+${art.xp} XP`),
         ),
         h('p', {}, unlocked ? art.body[this.lang] : this.T.codexLocked),
@@ -502,7 +714,7 @@ export class GameHud {
     wrap.onclick = () => this.closeModals();
   }
 
-  openVictory() {
+  openVictory(district = this.activeDistrict) {
     this.briefingNpcId = null;
     $('briefing-modal').hidden = true;
     this.activeConsole = null;
@@ -510,20 +722,25 @@ export class GameHud {
     this.codexOpen = false;
     $('codex-modal').hidden = true;
 
-    this.victoryOpen = true;
+    this.victoryDistrict = district === 'cpu' ? 'cpu' : 'nic';
     this.renderChrome();
     this.renderVictory();
   }
 
   renderVictory() {
     const wrap = $('victory-modal');
-    if (!this.victoryOpen) { wrap.hidden = true; return; }
+    if (!this.victoryDistrict) { wrap.hidden = true; return; }
     wrap.hidden = false;
 
-    const V = this.T.victory;
-    const rk = this.questMgr.rank(this.lang);
-    const artGot = this.questMgr.collectedArtifacts.size;
-    const artTotal = ARTIFACTS.length;
+    const isCpu = this.victoryDistrict === 'cpu';
+    const baseV = this.T.victory;
+    const V = isCpu ? { ...baseV, ...this.CT.victory } : baseV;
+    const activeQ = isCpu ? this.cpuQuestMgr : this.questMgr;
+    const activeMissions = isCpu ? CPU_MISSIONS : MISSIONS;
+
+    const rk = QuestManager.rankForXp(this.totalXp(), this.lang);
+    const artGot = this.collectedArtifactCount();
+    const artTotal = ALL_ARTIFACTS.length;
     const fullArts = artGot >= artTotal;
 
     const modal = h('div', { class: 'console-card victory-card', onclick: e => e.stopPropagation() },
@@ -534,13 +751,13 @@ export class GameHud {
         h('p', {}, V.sub),
       ),
       h('div', { class: 'vic-stats' },
-        h('div', { class: 'vic-stat' }, h('small', {}, V.statRank), h('strong', {}, rk.title)),
-        h('div', { class: 'vic-stat' }, h('small', {}, V.statXp), h('strong', { class: 'cyan' }, `${rk.xp} XP`)),
-        h('div', { class: 'vic-stat' }, h('small', {}, V.statMissions), h('strong', { class: 'mint' }, `${this.questMgr.completedMissions.size} / ${MISSIONS.length}`)),
+        h('div', { class: 'vic-stat' }, h('small', {}, baseV.statRank), h('strong', {}, rk.title)),
+        h('div', { class: 'vic-stat' }, h('small', {}, baseV.statXp), h('strong', { class: 'cyan' }, `${rk.xp} XP`)),
+        h('div', { class: 'vic-stat' }, h('small', {}, baseV.statMissions), h('strong', { class: 'mint' }, `${activeQ.completedMissions.size} / ${activeMissions.length}`)),
         h('div', { class: 'vic-stat' },
-          h('small', {}, V.statArtifacts),
+          h('small', {}, baseV.statArtifacts),
           h('strong', { class: 'gold' }, `${artGot} / ${artTotal}`),
-          fullArts ? h('em', { class: 'vic-master' }, V.allArtifactsBadge) : '',
+          fullArts ? h('em', { class: 'vic-master' }, baseV.allArtifactsBadge) : '',
         ),
       ),
       h('div', { class: 'vic-chain' },
@@ -549,9 +766,13 @@ export class GameHud {
       ),
       h('div', { class: 'vic-teaser' }, '⚡ ', V.nextDistrictTeaser),
       h('div', { class: 'vic-actions' },
-        h('button', { class: 'btn-primary', onclick: () => this.closeModals() }, V.btnRoam),
-        h('button', { class: 'btn-secondary', onclick: () => { this.closeModals(); this.cb.resetGame(); } }, V.btnReplay),
-        h('button', { class: 'btn-secondary danger-btn', onclick: () => this.cb.action('quit') }, V.btnQuit),
+        !isCpu ? h('button', {
+          class: 'btn-primary',
+          onclick: () => { this.closeModals(); this.cb.switchDistrict?.('cpu'); },
+        }, this.CT.enterCpuBtn) : '',
+        h('button', { class: isCpu ? 'btn-primary' : 'btn-secondary', onclick: () => this.closeModals() }, baseV.btnRoam),
+        h('button', { class: 'btn-secondary', onclick: () => { this.closeModals(); this.cb.resetGame(); } }, baseV.btnReplay),
+        h('button', { class: 'btn-secondary danger-btn', onclick: () => this.cb.action('quit') }, baseV.btnQuit),
       ),
     );
     wrap.replaceChildren(modal);
@@ -561,8 +782,9 @@ export class GameHud {
   closeModals() {
     this.briefingNpcId = null;
     this.activeConsole = null;
+    this.selectedPipeIdx = null;
     this.codexOpen = false;
-    this.victoryOpen = false;
+    this.victoryDistrict = null;
     $('briefing-modal').hidden = true;
     $('console-modal').hidden = true;
     $('codex-modal').hidden = true;

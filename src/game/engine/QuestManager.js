@@ -6,6 +6,8 @@ const RANKS = [
   { minXp: 150, ka: 'პაკეტების ნავიგატორი', en: 'Packet Navigator' },
   { minXp: 350, ka: 'ორბიტალური არქიტექტორი', en: 'Orbital Architect' },
   { minXp: 600, ka: 'ციფრული კოსმოსის მაგისტრი', en: 'Digital Cosmos Master' },
+  { minXp: 1450, ka: 'სილიკონის ბირთვების ინჟინერი', en: 'Silicon Core Engineer' },
+  { minXp: 2150, ka: 'დედადაფის უზენაესი არქიტექტორი', en: 'Supreme Motherboard Architect' },
 ];
 
 export class QuestManager {
@@ -42,18 +44,22 @@ export class QuestManager {
     this.activeMissionIndex = Math.min(this.missions.length - 1, Math.max(0, Number(data.activeMissionIndex) || 0));
   }
 
-  rank(lang = 'ka') {
+  static rankForXp(xp, lang = 'ka') {
     let cur = RANKS[0], next = RANKS[1] ?? null;
     for (let i = 0; i < RANKS.length; i++) {
-      if (this.xp >= RANKS[i].minXp) {
+      if (xp >= RANKS[i].minXp) {
         cur = RANKS[i];
         next = RANKS[i + 1] ?? null;
       }
     }
     const base = cur.minXp;
-    const span = next ? next.minXp - base : 200;
-    const pct = next ? Math.min(100, Math.round(((this.xp - base) / span) * 100)) : 100;
-    return { title: cur[lang] ?? cur.ka, xp: this.xp, nextXp: next?.minXp ?? null, pct };
+    const span = next ? next.minXp - base : 350;
+    const pct = next ? Math.min(100, Math.round(((xp - base) / span) * 100)) : 100;
+    return { title: cur[lang] ?? cur.ka, xp, nextXp: next?.minXp ?? null, pct };
+  }
+
+  rank(lang = 'ka') {
+    return QuestManager.rankForXp(this.xp, lang);
   }
 
   recordNpcTalk(npcId) {

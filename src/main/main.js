@@ -50,6 +50,7 @@ function state() {
     lang: settings.lang === 'en' ? 'en' : 'ka',
     muted: !!settings.muted,
     livePulse: liveRunning,
+    shotsMode: !!process.env.PULSE_SHOTS,
     collectorAvailable: fs.existsSync(path.join(nativeDir, 'pulse-collector.exe')),
     fullscreen: win?.isFullScreen() ?? true,
     displays: screen.getAllDisplays().length,
@@ -192,9 +193,11 @@ function start() {
   ipcMain.handle('action', (_e, name) => { if (Object.hasOwn(actions, name)) actions[name](); });
   ipcMain.handle('live-telemetry', (_e, on) => setLiveCollector(on));
   ipcMain.handle('save-game', (_e, data) => {
+    if (process.env.PULSE_SHOTS) return true;
     try { fs.writeFileSync(saveFile, JSON.stringify(data, null, 2)); return true; } catch { return false; }
   });
   ipcMain.handle('load-game', () => {
+    if (process.env.PULSE_SHOTS) return null;
     try { return JSON.parse(fs.readFileSync(saveFile, 'utf8')); } catch { return null; }
   });
 
