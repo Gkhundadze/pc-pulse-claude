@@ -419,7 +419,7 @@ export class PhysicsWorld {
       if (floor) {
         p.floorY = floor.y;
         const snapTol = wasGrounded && p.vy <= 0 ? 0.40 : 0.08;
-        if (!p.jetpacking && !p.inUpdraft && p.vy <= 0.02 && p.y <= floor.y + snapTol && prevY >= floor.y - 0.55) {
+        if (!p.jetpacking && !p.inUpdraft && p.vy <= 0.02 && p.y <= floor.y + snapTol && prevY >= floor.y - c.stepHeight - 0.04) {
           if (!wasGrounded && p.vy < -3.5) p.justLanded = Math.min(1, -p.vy / 12);
           p.y = floor.y;
           p.vy = 0;
