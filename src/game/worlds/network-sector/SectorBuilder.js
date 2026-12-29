@@ -317,21 +317,25 @@ export class SectorBuilder {
       this.physics.addCylinderObstacle({ id: `obs_cap_${idx}`, x: cx, y: 0, z: cz, radius: 1.12, height: 2.7 });
     });
 
-    // Stepped SMD Ceramic Capacitors forming natural stairs up to U12 LAN IC Rooftop (on south side of U12)
+    // Stepped SMD Ceramic Capacitors forming smooth climbable stairs (5 steps x 0.54m <= stepHeight 0.72m!)
+    // Walking from the front climbs smoothly 0 -> 0.54 -> 1.08 -> 1.62 -> 2.16 -> 2.70 -> 3.20;
+    // Walking into the tall sides from y = 0 hits solid side-walls and never clips!
     const stairSteps = [
-      { x: -13.5, z: 4.8, y: 0.75, w: 3.6, d: 2.0 },
-      { x: -13.5, z: 2.9, y: 1.55, w: 3.6, d: 2.0 },
-      { x: -13.5, z: 1.1, y: 2.38, w: 3.6, d: 2.0 },
+      { x: -13.5, z: 6.5, y: 0.54, w: 3.8, d: 1.55 },
+      { x: -13.5, z: 5.1, y: 1.08, w: 3.8, d: 1.55 },
+      { x: -13.5, z: 3.7, y: 1.62, w: 3.8, d: 1.55 },
+      { x: -13.5, z: 2.3, y: 2.16, w: 3.8, d: 1.55 },
+      { x: -13.5, z: 0.9, y: 2.70, w: 3.8, d: 1.55 },
     ];
     stairSteps.forEach((st, idx) => {
-      const smd = new THREE.Mesh(new RoundedBoxGeometry(st.w, st.y, st.d, 2, 0.08), ceramicTan);
+      const smd = new THREE.Mesh(new RoundedBoxGeometry(st.w, st.y, st.d, 2, 0.06), ceramicTan);
       smd.position.set(st.x, st.y * 0.5, st.z);
       const endL = new THREE.Mesh(new THREE.BoxGeometry(0.42, st.y + 0.02, st.d + 0.04), aluminum);
       endL.position.set(st.x - st.w * 0.5 + 0.2, st.y * 0.5, st.z);
       const endR = endL.clone();
       endR.position.x = st.x + st.w * 0.5 - 0.2;
       this.group.add(smd, endL, endR);
-      this.physics.addBoxDeck({ id: `stair_lan_${idx}`, x: st.x, y: st.y, z: st.z, w: st.w, d: st.d, safe: false });
+      this.physics.addBoxDeck({ id: `stair_lan_${idx}`, x: st.x, y: st.y, z: st.z, w: st.w, d: st.d, thickness: st.y, safe: false });
     });
 
     // ------------------------------------------------------------------
@@ -494,17 +498,27 @@ export class SectorBuilder {
     this.physics.addBoxObstacle({ id: 'obs_rj_l', x: -3.9, y: 0, z: -28.5, w: 2.2, d: 3.6, height: 5.4 });
     this.physics.addBoxObstacle({ id: 'obs_rj_r', x: 3.9, y: 0, z: -28.5, w: 2.2, d: 3.6, height: 5.4 });
 
-    // Locked District Perimeter Gates on West Edge (teasing CPU Sector & RAM Canyon on the Mega-Board!)
-    for (const [gz, label] of [[6, 'CPU Sector Gate'], [-14, 'RAM Canyon Gate']]) {
+    // District Perimeter Gates on West Edge (CPU Sector Gate unlocks and turns Emerald when District 01 is completed!)
+    this.cpuGateLaserMat = null;
+    for (const [gz, isCpu] of [[6, true], [-14, false]]) {
       const gateFrame = new THREE.Mesh(new RoundedBoxGeometry(0.6, 3.6, 6.4, 2, 0.08), steelShield);
       gateFrame.position.set(-29.6, 1.8, gz);
-      const laser = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 2.8).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({
-        color: 0xff8a5c, transparent: true, opacity: 0.22, side: THREE.DoubleSide,
-      }));
+      const lMat = new THREE.MeshBasicMaterial({
+        color: 0xff8a5c, transparent: true, opacity: 0.26, side: THREE.DoubleSide,
+      });
+      if (isCpu) this.cpuGateLaserMat = lMat;
+      const laser = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 2.8).rotateY(Math.PI / 2), lMat);
       laser.position.set(-29.5, 1.6, gz);
       this.group.add(gateFrame, laser);
       this.physics.addBoxObstacle({ id: `obs_gate_${gz}`, x: -29.6, y: 0, z: gz, w: 0.8, d: 6.4, height: 3.8 });
     }
+    this.physics.addInteractable({
+      id: 'pcb_cpu_sector_gate',
+      kind: 'portal',
+      x: -28.2, y: 1.2, z: 6,
+      radius: 3.6,
+      label: { ka: 'CPU უბნის კარიბჭე (დაასრულე უბანი / ფინალი)', en: 'CPU District Gate (Chapter Summary / Finale)' },
+    });
 
     // Player spawns at PCIe Bus Terminal facing North (-Z) across the rich Motherboard District!
     this.physics.setSpawn(0, 0.2, 13.5, Math.PI);
@@ -851,6 +865,7 @@ export class SectorBuilder {
       so.mesh.visible = !diag.surgeFiltered;
     }
     if (this.surgeSwitchBeacon) this.surgeSwitchBeacon.material.color.setHex(diag.surgeFiltered ? 0x58eec6 : 0xff4b5c);
+    if (this.cpuGateLaserMat) this.cpuGateLaserMat.color.setHex(diag.connected ? 0x58eec6 : 0xff8a5c);
     if (this.rjLedLink) this.rjLedLink.material.color.setHex(diag.boardExitOk ? 0x58eec6 : 0xff4b5c);
     if (this.auxBeaconMat) this.auxBeaconMat.color.setHex(diag.lanOk ? 0x58eec6 : 0xff4b5c);
     if (this.routerBeaconMat) this.routerBeaconMat.color.setHex(diag.gatewayOk ? 0x58eec6 : 0xff4b5c);

@@ -20,6 +20,7 @@ export class GameHud {
     this.briefingNpcId = null; // null = closed, or 'aria' | 'hop' | 'echo' | 'overview'
     this.activeConsole = null;
     this.codexOpen = false;
+    this.victoryOpen = false;
     this.stationMarkers = new Map();
 
     this.buildStationMarkers();
@@ -29,7 +30,7 @@ export class GameHud {
   get T() { return UI_TEXT[this.lang] ?? UI_TEXT.ka; }
 
   isModalOpen() {
-    return !!(this.briefingNpcId || this.activeConsole || this.codexOpen);
+    return !!(this.briefingNpcId || this.activeConsole || this.codexOpen || this.victoryOpen);
   }
 
   setAppState(st) {
@@ -44,6 +45,7 @@ export class GameHud {
       if (this.briefingNpcId) this.renderBriefing();
       if (this.activeConsole) this.renderConsole();
       if (this.codexOpen) this.renderCodex();
+      if (this.victoryOpen) this.renderVictory();
     }
   }
 
@@ -70,8 +72,8 @@ export class GameHud {
 
     // Clicking the Mission Card opens the full-screen single-view Mission Briefing Modal!
     const missionBlock = allDone
-      ? h('button', { class: 'mission-card done', onclick: () => this.openBriefing('overview') },
-          h('div', { class: 'mc-tag' }, '★ ', T.missionTag),
+      ? h('button', { class: 'mission-card done', onclick: () => this.openVictory() },
+          h('div', { class: 'mc-tag' }, '🏆 ', T.finaleBtn),
           h('h2', {}, T.allDoneTitle),
           h('p', {}, T.allDoneSub),
         )
@@ -136,7 +138,12 @@ export class GameHud {
     const minBtn = h('button', { class: 'bar-icon', onclick: () => this.cb.action('minimize') }, icon('min'));
     const quitBtn = h('button', { class: 'bar-icon danger', onclick: () => this.cb.action('quit') }, icon('close'));
 
-    $('hud-bar').replaceChildren(camGroup, briefBtn, liveBtn, warpBtn, codexBtn, resetBtn, muteBtn, langBtn, fullBtn, minBtn, quitBtn);
+    const finaleBtn = allDone ? h('button', {
+      class: `bar-pill finale-pill${this.victoryOpen ? ' on' : ''}`,
+      onclick: () => { this.audio.playVictory(); this.openVictory(); },
+    }, T.finaleBtn) : null;
+
+    $('hud-bar').replaceChildren(camGroup, ...(finaleBtn ? [finaleBtn] : []), briefBtn, liveBtn, warpBtn, codexBtn, resetBtn, muteBtn, langBtn, fullBtn, minBtn, quitBtn);
     $('controls-bar').textContent = T.controlsHint;
   }
 
@@ -495,13 +502,71 @@ export class GameHud {
     wrap.onclick = () => this.closeModals();
   }
 
+  openVictory() {
+    this.briefingNpcId = null;
+    $('briefing-modal').hidden = true;
+    this.activeConsole = null;
+    $('console-modal').hidden = true;
+    this.codexOpen = false;
+    $('codex-modal').hidden = true;
+
+    this.victoryOpen = true;
+    this.renderChrome();
+    this.renderVictory();
+  }
+
+  renderVictory() {
+    const wrap = $('victory-modal');
+    if (!this.victoryOpen) { wrap.hidden = true; return; }
+    wrap.hidden = false;
+
+    const V = this.T.victory;
+    const rk = this.questMgr.rank(this.lang);
+    const artGot = this.questMgr.collectedArtifacts.size;
+    const artTotal = ARTIFACTS.length;
+    const fullArts = artGot >= artTotal;
+
+    const modal = h('div', { class: 'console-card victory-card', onclick: e => e.stopPropagation() },
+      h('div', { class: 'vic-hero' },
+        h('div', { class: 'vic-trophy' }, '🏆'),
+        h('span', { class: 'vic-kicker' }, V.kicker),
+        h('h1', {}, V.title),
+        h('p', {}, V.sub),
+      ),
+      h('div', { class: 'vic-stats' },
+        h('div', { class: 'vic-stat' }, h('small', {}, V.statRank), h('strong', {}, rk.title)),
+        h('div', { class: 'vic-stat' }, h('small', {}, V.statXp), h('strong', { class: 'cyan' }, `${rk.xp} XP`)),
+        h('div', { class: 'vic-stat' }, h('small', {}, V.statMissions), h('strong', { class: 'mint' }, `${this.questMgr.completedMissions.size} / ${MISSIONS.length}`)),
+        h('div', { class: 'vic-stat' },
+          h('small', {}, V.statArtifacts),
+          h('strong', { class: 'gold' }, `${artGot} / ${artTotal}`),
+          fullArts ? h('em', { class: 'vic-master' }, V.allArtifactsBadge) : '',
+        ),
+      ),
+      h('div', { class: 'vic-chain' },
+        h('small', {}, V.chainTitle),
+        h('code', {}, V.chainFlow),
+      ),
+      h('div', { class: 'vic-teaser' }, '⚡ ', V.nextDistrictTeaser),
+      h('div', { class: 'vic-actions' },
+        h('button', { class: 'btn-primary', onclick: () => this.closeModals() }, V.btnRoam),
+        h('button', { class: 'btn-secondary', onclick: () => { this.closeModals(); this.cb.resetGame(); } }, V.btnReplay),
+        h('button', { class: 'btn-secondary danger-btn', onclick: () => this.cb.action('quit') }, V.btnQuit),
+      ),
+    );
+    wrap.replaceChildren(modal);
+    wrap.onclick = () => this.closeModals();
+  }
+
   closeModals() {
     this.briefingNpcId = null;
     this.activeConsole = null;
     this.codexOpen = false;
+    this.victoryOpen = false;
     $('briefing-modal').hidden = true;
     $('console-modal').hidden = true;
     $('codex-modal').hidden = true;
+    $('victory-modal').hidden = true;
     this.cb.onModalClosed?.();
     this.renderChrome();
   }

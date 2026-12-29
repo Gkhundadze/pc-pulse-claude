@@ -350,47 +350,62 @@ export class PhysicsWorld {
         if (!input.jumpHeld && !p.jetpacking && p.vy > 3.5) p.vy -= c.gravity * 0.85 * h;
       }
 
-      // Horizontal integration + cylinder & box SMD obstacle resolution
+      // Horizontal integration + cylinder/box obstacle & raised-surface wall resolution
       const prevY = p.y;
       p.x += p.vx * h;
       p.z += p.vz * h;
 
+      const pushOutBox = (ox, oz, hw, hd, cCos, cSin, invC, invSn) => {
+        const rx = (p.x - ox) * cCos - (p.z - oz) * cSin;
+        const rz = (p.x - ox) * cSin + (p.z - oz) * cCos;
+        const cx = clamp(rx, -hw, hw), cz = clamp(rz, -hd, hd);
+        const dx = rx - cx, dz = rz - cz;
+        const d = Math.hypot(dx, dz);
+        if (d < p.radius) {
+          let nlx = 0, nlz = 0;
+          if (d > 1e-5) {
+            nlx = dx / d; nlz = dz / d;
+          } else {
+            const pxPen = hw - Math.abs(rx), pzPen = hd - Math.abs(rz);
+            if (pxPen < pzPen) nlx = rx >= 0 ? 1 : -1;
+            else nlz = rz >= 0 ? 1 : -1;
+          }
+          const targetLx = cx + nlx * p.radius;
+          const targetLz = cz + nlz * p.radius;
+          p.x = ox + targetLx * invC - targetLz * invSn;
+          p.z = oz + targetLx * invSn + targetLz * invC;
+          const wnx = nlx * invC - nlz * invSn;
+          const wnz = nlx * invSn + nlz * invC;
+          const vn = p.vx * wnx + p.vz * wnz;
+          if (vn < 0) { p.vx -= vn * wnx; p.vz -= vn * wnz; }
+        }
+      };
+
+      const pushOutCyl = (ox, oz, radius) => {
+        const dx = p.x - ox, dz = p.z - oz;
+        const dist = Math.hypot(dx, dz), minD = p.radius + radius;
+        if (dist < minD) {
+          const ux = dist > 1e-5 ? dx / dist : 1, uz = dist > 1e-5 ? dz / dist : 0;
+          p.x = ox + ux * minD;
+          p.z = oz + uz * minD;
+          const vn = p.vx * ux + p.vz * uz;
+          if (vn < 0) { p.vx -= vn * ux; p.vz -= vn * uz; }
+        }
+      };
+
       for (const o of this.obstacles) {
         if (p.y >= o.y + o.height || p.y + p.height <= o.y) continue;
-        if (o.kind === 'cyl') {
-          const dx = p.x - o.x, dz = p.z - o.z;
-          const dist = Math.hypot(dx, dz), minD = p.radius + o.radius;
-          if (dist < minD) {
-            const ux = dist > 1e-5 ? dx / dist : 1, uz = dist > 1e-5 ? dz / dist : 0;
-            p.x = o.x + ux * minD;
-            p.z = o.z + uz * minD;
-            const vn = p.vx * ux + p.vz * uz;
-            if (vn < 0) { p.vx -= vn * ux; p.vz -= vn * uz; }
-          }
-        } else if (o.kind === 'box') {
-          const rx = (p.x - o.x) * o.c - (p.z - o.z) * o.sn;
-          const rz = (p.x - o.x) * o.sn + (p.z - o.z) * o.c;
-          const cx = clamp(rx, -o.hw, o.hw), cz = clamp(rz, -o.hd, o.hd);
-          const dx = rx - cx, dz = rz - cz;
-          const d = Math.hypot(dx, dz);
-          if (d < p.radius) {
-            let nlx = 0, nlz = 0;
-            if (d > 1e-5) {
-              nlx = dx / d; nlz = dz / d;
-            } else {
-              const pxPen = o.hw - Math.abs(rx), pzPen = o.hd - Math.abs(rz);
-              if (pxPen < pzPen) nlx = rx >= 0 ? 1 : -1;
-              else nlz = rz >= 0 ? 1 : -1;
-            }
-            const targetLx = cx + nlx * p.radius;
-            const targetLz = cz + nlz * p.radius;
-            p.x = o.x + targetLx * o.invC - targetLz * o.invSn;
-            p.z = o.z + targetLx * o.invSn + targetLz * o.invC;
-            const wnx = nlx * o.invC - nlz * o.invSn;
-            const wnz = nlx * o.invSn + nlz * o.invC;
-            const vn = p.vx * wnx + p.vz * wnz;
-            if (vn < 0) { p.vx -= vn * wnx; p.vz -= vn * wnz; }
-          }
+        if (o.kind === 'cyl') pushOutCyl(o.x, o.z, o.radius);
+        else if (o.kind === 'box') pushOutBox(o.x, o.z, o.hw, o.hd, o.c, o.sn, o.invC, o.invSn);
+      }
+
+      // Automatic solid side-walls for every raised deck / stair step above player's stepHeight!
+      for (const s of this.surfaces) {
+        if (!s.enabled || s.kind === 'bridge') continue;
+        const bottomY = s.y - (s.thickness ?? 1.2);
+        if (s.y > prevY + c.stepHeight && prevY + p.height > bottomY && prevY < s.y) {
+          if (s.kind === 'box') pushOutBox(s.x, s.z, s.hw, s.hd, s.c, s.sn, s.c, -s.sn);
+          else if (s.kind === 'disc') pushOutCyl(s.x, s.z, s.radius);
         }
       }
 

@@ -83,8 +83,11 @@ async function main() {
 
   let prevBridges = { ...networkSim.diagnose().bridges };
 
+  let seenVictory = !!saved?.seenVictory;
+
   const persistProgress = () => saveStore.save({
     districtVersion: 2,
+    seenVictory,
     network: networkSim.serialize(),
     quests: questMgr.serialize(),
     cameraMode: cameraRig.mode,
@@ -101,9 +104,15 @@ async function main() {
       for (const [k, on] of Object.entries(diag.bridges)) {
         if (on && !prevBridges[k]) bridgeJustLit = true;
       }
-      if (diag.connected && newlyDone.some(m => m.id === 'm5_tcp_sanctum')) {
+      if (diag.connected && newlyDone.some(m => m.id === 'm6_tcp_sanctum')) {
+        seenVictory = true;
         audio.playVictory();
         hud.toast(hud.T.allDoneTitle, '+220 XP', 'mint');
+        setTimeout(() => {
+          cameraRig.setFocus(null);
+          astronaut.setScanTarget(null);
+          hud.openVictory();
+        }, 750);
       } else if (newlyDone.length) {
         audio.playBridgeIgnite();
         const m = newlyDone.at(-1);
@@ -155,6 +164,7 @@ async function main() {
       },
       resetGame: async () => {
         await saveStore.clear();
+        seenVictory = false;
         networkSim.reset();
         questMgr.reset();
         physics.setSpawn(0, 0.2, 13.5, Math.PI);
@@ -174,7 +184,12 @@ async function main() {
   });
 
   hud.setAppState(init.state);
-  syncWorldAndQuests(false);
+  const initDiag = syncWorldAndQuests(false);
+  if (initDiag.connected && !seenVictory) {
+    seenVictory = true;
+    persistProgress();
+    setTimeout(() => { audio.playVictory(); hud.openVictory(); }, 500);
+  }
 
   if (pulse) {
     pulse.on('state', st => {
@@ -223,8 +238,13 @@ async function main() {
       astronaut.setScanTarget(focusVec);
       hud.openConsole(it.data);
     } else if (it.kind === 'portal') {
-      audio.playBridgeIgnite();
-      hud.toast(hud.T.portalToast, '', 'gold');
+      if (questMgr.allCompleted()) {
+        audio.playVictory();
+        hud.openVictory();
+      } else {
+        audio.playClick();
+        hud.toast(hud.T.portalToast, '', 'gold');
+      }
     }
   };
 

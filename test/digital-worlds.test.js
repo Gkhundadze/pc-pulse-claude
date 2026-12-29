@@ -72,6 +72,27 @@ test('PhysicsWorld supports PCB speed traces, Cooling Fan updrafts, Moving DMA S
   const x0 = phys.player.x;
   for (let i = 0; i < 25; i++) phys.step(0.03, {});
   assert.ok(Math.abs(phys.player.x - x0) > 1.5);
+
+  // 4. Stepped staircase: walking from front climbs up smoothly; walking into tall side from y=0 blocks solidly!
+  const stPhys = new PhysicsWorld();
+  stPhys.addBoxDeck({ id: 'ground', x: 0, y: 0, z: 0, w: 40, d: 40 });
+  [
+    { z: 6.5, y: 0.54 },
+    { z: 5.1, y: 1.08 },
+    { z: 3.7, y: 1.62 },
+    { z: 2.3, y: 2.16 },
+    { z: 0.9, y: 2.70 },
+  ].forEach((s, i) => stPhys.addBoxDeck({ id: `st_${i}`, x: 0, y: s.y, z: s.z, w: 3.8, d: 1.55, thickness: s.y }));
+
+  // Side collision check: walking from x = -4 toward x = 0 at z = 2.3 (step height 2.16m) must be blocked at x <= -1.9 - 0.44
+  stPhys.setSpawn(-3.6, 0.05, 2.3, 0);
+  for (let i = 0; i < 35; i++) stPhys.step(0.03, { moveX: 1, moveZ: 0 });
+  assert.ok(stPhys.player.x <= -1.9 - stPhys.player.radius + 0.05, `expected side block, got x=${stPhys.player.x}`);
+
+  // Front climb check: walking from z = 8.2 toward z = 0.5 at x = 0 climbs smoothly to y = 2.70!
+  stPhys.setSpawn(0, 0.05, 8.2, Math.PI);
+  for (let i = 0; i < 65; i++) stPhys.step(0.03, { moveX: 0, moveZ: -1 });
+  assert.ok(stPhys.player.y >= 2.65, `expected stair climb to 2.70, got y=${stPhys.player.y}`);
 });
 
 test('All 6 District Missions and Single-Screen Bilingual Briefings match 100%', () => {
