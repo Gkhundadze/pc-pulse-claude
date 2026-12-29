@@ -55,7 +55,7 @@ const METRICS = [
 export class Hud {
   constructor(stage, action, onSelect, onHover, onStress) {
     Object.assign(this, {
-      stage, action, onSelect, onStress,
+      stage, action, onSelect, onStress, which: stage.laptop.mac ?? null,
       sel: null,
       icons: new Map(),
       labels: new Map(), places: new Map(), caps: new Map(), tags: new Map(), stops: new Map(), nodes: new Map(),
@@ -128,10 +128,18 @@ export class Hud {
       h('span', { class: 'ff-lbl' }, T.chassisLabel, this.chassisTag),
       h('div', { class: 'ff-group' }, mkChassis('laptop'), mkChassis('desktop')),
     );
-    if (MAC) { // the computer is known, only its colour is not
-      this.finishes = Object.keys(FINISHES).map(id => h('button', { class: 'swatch', 'data-finish': id, title: T.finishes[id], 'aria-label': T.finishes[id], onclick: () => this.action(`finish:${id}`) }));
-      this.finishes.forEach(b => b.style.setProperty('--c', FINISHES[b.dataset.finish][1]));
-      $('chassis-row').replaceChildren(h('span', { class: 'ff-lbl' }, T.finish), h('div', { class: 'ff-group', role: 'group', 'aria-label': T.finish }, this.finishes));
+    if (MAC) { // the computer is known; its colour and the name on its back can be changed
+      this.finishes = this.swatches(id => this.action(`finish:${id}`));
+      this.lidInput = h('input', { type: 'text', maxlength: 18, spellcheck: 'false', 'aria-label': T.lid.name, title: T.lid.hint });
+      this.lidInput.addEventListener('change', () => this.action('lidName', this.lidInput.value));
+      this.lidInput.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { if (e.key === 'Escape') this.lidInput.value = this.st?.lidName ?? ''; this.lidInput.blur(); } });
+      this.lidSwitch = h('button', { class: 'switch', role: 'switch', 'aria-label': T.lid.show, title: T.lid.show, onclick: () => this.action('lidShown') });
+      const row = $('chassis-row');
+      row.className = 'mac';
+      row.replaceChildren(h('b', { class: 'mac-name' }, [this.which.name, this.which.size && `${this.which.size}″`, this.which.chip].filter(Boolean).join(' ')),
+        ...(this.finishes.length > 1 ? [h('div', { class: 'ff-group', role: 'group', 'aria-label': T.finish }, this.finishes)] : []),
+        h('div', { class: 'mac-lid' }, h('span', { class: 'ff-lbl' }, T.lid.name), this.lidInput, this.lidSwitch));
+      if (this.st) this.syncLid(this.st);
     }
     this.syncChassisUI();
 
@@ -205,7 +213,7 @@ export class Hud {
     for (const [, el] of this.partLabels ?? []) el.remove();
     this.partLabels = PARTS.map(id => { const el = h('button', { class: 'part', 'data-sel': `part:${id}` }, T.parts[id][0]); $('labels').append(el); return [id, el]; });
     for (const [, el] of this.energyLabels ?? []) el.remove();
-    this.energyLabels = (MAC ? ['source', 'rest'] : []).map(id => { const t = h('span', {}), el = h('button', { class: 'part gone', 'data-sel': 'bit:battery' }, t); $('labels').append(el); return [id, el, t]; });
+    this.energyLabels = (MAC ? ['source', 'rest'] : []).map(id => { const t = h('span', {}), el = h('button', { class: 'part gone', 'data-sel': this.which?.battery === false ? 'bit:mains' : 'bit:battery' }, t); $('labels').append(el); return [id, el, t]; });
     for (const l of [...this.labels.values(), ...this.places.values(), ...this.caps.values(), ...this.tags.values(), ...this.stops.values()]) (l.el ?? l).remove();
     this.labels.clear(); this.places.clear(); this.caps.clear(); this.tags.clear(); this.stops.clear();
 
@@ -226,6 +234,25 @@ export class Hud {
     if (this.stage.controls.autoRotate) this.btn.orbit.setAttribute('aria-pressed', true);
     if (!$('help').hidden) this.help();
     this.detailKey = '';
+  }
+
+  swatches(run) {
+    return this.which.finishes.map(id => { const b = h('button', { class: 'swatch', 'data-finish': id, title: T.finishes[id], 'aria-label': T.finishes[id], onclick: () => run(id) }); b.style.setProperty('--c', FINISHES[id][1]); return b; });
+  }
+  syncLid(st) {
+    if (document.activeElement !== this.lidInput) this.lidInput.value = st.lidName;
+    this.lidInput.disabled = !st.lidShown;
+    this.lidSwitch.setAttribute('aria-checked', st.lidShown);
+  }
+
+  // A Mac that does not tell its colour is asked for it once.
+  askFinish(then) {
+    const box = $('help'), [title, sub] = T.askFinish, close = () => { box.hidden = true; box.onclick = null; then(); };
+    const list = this.swatches(id => { this.action(`finish:${id}`); close(); });
+    box.replaceChildren(h('div', { role: 'dialog', 'aria-label': title, class: 'ask' }, h('h2', {}, title), h('p', {}, sub), h('div', { class: 'ask-list' }, list.map(b => { const t = h('span', {}, T.finishes[b.dataset.finish]); return h('label', {}, b, t); }))));
+    box.hidden = false;
+    box.onclick = e => { if (e.target === box) close(); };
+    list[0].focus({ preventScroll: true });
   }
 
   syncChassisUI() {
@@ -314,6 +341,7 @@ export class Hud {
     this.btn.chill.setAttribute('aria-pressed', st.chill);
     for (const m of this.modes) m.setAttribute('aria-pressed', m.dataset.mode === st.mode);
     for (const b of this.finishes ?? []) b.setAttribute('aria-pressed', b.dataset.finish === st.finish);
+    if (this.lidInput) this.syncLid(st);
     if (this.st && this.st.mode !== st.mode) this.hello(...T.modes[st.mode]);
     else if (this.st && this.st.chill !== st.chill) this.hello(...(st.chill ? T.chillOn : T.chillOff));
     this.st = st;
@@ -678,16 +706,18 @@ export class Hud {
 
   // What is measured in the small parts of a MacBook.
   macFacts(id, s) {
-    const k = T.kv, p = s.power ?? {}, w = v => (typeof v === 'number' ? k.w(v) : k.noData), few = s.host?.calm || 4, mean = a => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+    const k = T.kv, p = s.power ?? {}, w = v => (typeof v === 'number' ? k.w(v) : k.noData), slow = this.which.slow, mean = kind => { const a = s.cpu.cores.filter((_, i) => !!slow[i] === kind); return a.reduce((x, y) => x + y, 0) / Math.max(1, a.length); };
+    const fan = i => [['fan', k.speed, typeof s.fans?.[i] !== 'number' ? k.noData : s.fans[i] < 1 ? k.still : k.rpm(Math.round(s.fans[i]))]];
     const socket = on => [['cable', k.state, on === undefined || on === null ? k.noData : on ? k.plugged : k.empty]], heat = s.temps?.chip;
     return {
       m3: () => [...(typeof heat === 'number' ? [['temp', k.chip, `${Math.round(heat)}°C`]] : []), ['cpu', k.cpu, w(p.cpu)], ['gpu', k.gpu, w(p.gpu)], ['k_ai', T.bits.npu[0], w(p.ane)], ['ram', k.ram, w(p.dram)]],
-      fast: () => [['cpu', k.load, T.pct(mean(s.cpu.cores.slice(few)))]],
-      calm: () => [['cpu', k.load, T.pct(mean(s.cpu.cores.slice(0, few)))]],
+      fast: () => [['cpu', k.load, T.pct(mean(false))]],
+      calm: () => [['cpu', k.load, T.pct(mean(true))]],
       npu: () => [['k_ai', k.watts, p.ane === 0 ? `${k.w(0)} · ${k.rests}` : w(p.ane)]],
       pmic: () => [['battery', k.whole, w(p.system)]],
       'line-power': () => [['cpu', k.watts, w(typeof p.cpu === 'number' ? p.cpu + (p.gpu ?? 0) + (p.ane ?? 0) + (p.dram ?? 0) : null)]],
-      battery: () => (s.battery ? [['battery', T.bits.battery[0], `${s.battery.pct}% · ${s.battery.charging ? k.charging : s.battery.ac ? k.full : k.drains}`], ...(s.battery.ac ? [] : [['chill', T.energy.left, s.energy?.left ? `≈ ${lasts(s.energy.left)}` : T.energy.soon]])] : []),
+      battery: () => (s.battery ? [['battery', T.bits.battery?.[0], `${s.battery.pct}% · ${s.battery.charging ? k.charging : s.battery.ac ? k.full : k.drains}`], ...(s.battery.ac ? [] : [['chill', T.energy.left, s.energy?.left ? `≈ ${lasts(s.energy.left)}` : T.energy.soon]])] : []),
+      fan: () => fan(0), fan2: () => fan(1), mains: () => [['battery', k.whole, w(p.system)]],
       magsafe: () => socket(s.ports?.magsafe), usb1: () => socket(s.ports?.usbc?.[0]), usb2: () => socket(s.ports?.usbc?.[1]),
       'line-mem-cpu': () => [['ram', k.ram, w(p.dram)], ['cpu', k.cpu, w(p.cpu)], ['gpu', k.gpu, w(p.gpu)]], 'line-mem-gpu': () => [['ram', k.ram, w(p.dram)], ['cpu', k.cpu, w(p.cpu)], ['gpu', k.gpu, w(p.gpu)]],
     }[id]?.() ?? [];
@@ -759,7 +789,7 @@ export class Hud {
         this.setHeader(icon(ic), bTitle, sel.of ? h('small', {}, T.parts[sel.of]?.[0] ?? '') : '');
         const kvVal = h('b', {}, '');
         const kvBox = h('div', { class: 'kv' }, icon('temp'), h('span', {}, ''), kvVal);
-        const list = MAC && sel.id === 'battery' ? { tip: h('p', { class: 'what tip' }), head: h('h4', {}, T.energy.who), ul: h('ul', { class: 'list' }), note: h('p', { class: 'note' }) } : null;
+        const list = MAC && (sel.id === 'battery' || sel.id === 'mains') ? { tip: h('p', { class: 'what tip' }), head: h('h4', {}, T.energy.who), ul: h('ul', { class: 'list' }), note: h('p', { class: 'note' }) } : null;
         const jumpBtn = sel.of && T.parts[sel.of]
           ? h('button', { class: 'sat-cta subtle', onclick: () => this.select({ type: 'part', id: sel.of }) }, icon(sel.of), ' ', T.parts[sel.of][0])
           : null;

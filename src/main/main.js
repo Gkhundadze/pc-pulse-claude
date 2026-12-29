@@ -7,6 +7,7 @@ const { Collector } = require('./collector');
 const { Geo } = require('./geo');
 const { Model } = require('./model');
 const { Narrator } = require('./narrator');
+const { describe, FINISHES, lidName } = require('./macs');
 const { MacWindow } = require('./macWindow');
 const { StressRunner } = require('./stress');
 const { strings } = require('./strings');
@@ -16,8 +17,7 @@ const nativeDir = app.isPackaged ? process.resourcesPath : path.join(root, 'buil
 const settingsFile = path.join(app.getPath('userData'), 'settings.json');
 const MAC = process.platform === 'darwin';
 const MODES = ['road', 'galaxy', 'circuit'];
-const FINISHES = ['starlight', 'midnight', 'silver', 'space'];
-const defaults = { finish: 'starlight', displayId: null, seenHelp: 0, lang: 'ka', mode: 'road', chill: false, trace: true };
+const defaults = { finish: null, lidName: null, lidShown: true, displayId: null, seenHelp: 0, lang: 'ka', mode: 'road', chill: false, trace: true };
 
 const STR = strings(MAC);
 const HELP_VERSION = 5; // bump when the help says something new
@@ -26,6 +26,9 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start);
 
 let win, mac, tray, settings, collector, model, narrator, geo, stress, closing = false;
+let which = null, account = ''; // the description of this Mac, and the first name of the account: it goes only onto the drawn lid
+let told;
+const asked = new Promise(r => { told = r; });
 const icons = new Map(); // exe path -> data URL, or null while loading
 
 function loadSettings() {
@@ -50,9 +53,14 @@ function place() {
   win.setFullScreen(true);
 }
 
+// Chosen by hand, else what the computer says, else the first one of its colours, and then the app asks.
+function macState() {
+  const m = which ?? describe(null), chosen = FINISHES.includes(settings.finish) ? settings.finish : null;
+  return { mac: m, finish: chosen ?? m.finish ?? m.finishes[0], askFinish: !!which && !chosen && !m.finish && m.finishes.length > 1, lidShown: settings.lidShown !== false, lidName: lidName(settings.lidName) || account };
+}
 function state() {
   return {
-    platform: process.platform, lang: settings.lang, finish: FINISHES.includes(settings.finish) ? settings.finish : 'starlight', mode: MODES.includes(settings.mode) ? settings.mode : 'road', chill: settings.chill === true, trace: settings.trace !== false, seenHelp: settings.seenHelp === HELP_VERSION, exact: collector.exactState, fullscreen: win?.isFullScreen() ?? true,
+    platform: process.platform, lang: settings.lang, ...(MAC ? macState() : {}), mode: MODES.includes(settings.mode) ? settings.mode : 'road', chill: settings.chill === true, trace: settings.trace !== false, seenHelp: settings.seenHelp === HELP_VERSION, exact: collector.exactState, fullscreen: win?.isFullScreen() ?? true,
     autostart: app.getLoginItemSettings().openAtLogin, displays: screen.getAllDisplays().length,
   };
 }
@@ -79,7 +87,9 @@ const actions = {
   display: nextDisplay,
   chill: () => save({ chill: !settings.chill }),
   ...Object.fromEntries(MODES.map(m => [`mode:${m}`, () => save({ mode: m })])),
-  ...Object.fromEntries(FINISHES.map(f => [`finish:${f}`, () => save({ finish: f })])), // the colour of the MacBook
+  ...Object.fromEntries(FINISHES.map(f => [`finish:${f}`, () => save({ finish: f })])), // the colour of the Mac
+  lidName: v => save({ lidName: lidName(v) || null }), // an empty one brings back the name of the account
+  lidShown: () => save({ lidShown: settings.lidShown === false }),
   lang: () => { save({ lang: settings.lang === 'ka' ? 'en' : 'ka' }); model.lang = settings.lang; },
   helpSeen: () => save({ seenHelp: HELP_VERSION }),
   fullscreen: () => {
@@ -113,7 +123,8 @@ function buildMenu() {
     { label: m.view, submenu: [
       ...MODES.map(x => ({ label: t.modes[x], type: 'radio', checked: state().mode === x, click: actions[`mode:${x}`] })), { type: 'separator' },
       { label: t.chill, type: 'checkbox', checked: settings.chill === true, click: actions.chill },
-      { label: m.finish, submenu: FINISHES.map(f => ({ label: m.finishes[f], type: 'radio', checked: state().finish === f, click: actions[`finish:${f}`] })) },
+      { label: m.finish, visible: state().mac.finishes.length > 1, submenu: state().mac.finishes.map(f => ({ label: m.finishes[f], type: 'radio', checked: state().finish === f, click: actions[`finish:${f}`] })) },
+      { label: m.lidShown, type: 'checkbox', checked: settings.lidShown !== false, click: actions.lidShown },
       { label: m.lang, click: actions.lang }, { type: 'separator' },
       { id: 'full', label: m.full, accelerator: 'Ctrl+Cmd+F', click: actions.fullscreen },
     ] },
@@ -150,9 +161,18 @@ function onMessage(m) {
     return;
   }
   if (m.type === 'error') { console.error('collector:', m.where, m.message); return; }
+  if (MAC && m.type === 'static') {
+    account = lidName(m.account);
+    delete m.account; delete m.housing;
+    which = describe(m);
+    told();
+    if (tray) pushState();
+  }
   model.ingest(m);
   if (m.type !== 'tick') return;
   const s = model.snapshot(m);
+  if (which && s.energy?.source === 'magsafe' && !which.magsafe) s.energy.source = which.battery ? 'usb1' : 'mains';
+  if (which) s.fans = m.fans ?? null;
   s.stress = stress ? stress.status() : { active: false, kind: null };
   s.story = narrator.story(s, (cc, lang) => geo.countryName(cc, lang));
   s.health = narrator.health(s);
@@ -206,11 +226,12 @@ function start() {
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.webContents.on('console-message', e => { if (e.level === 'error' || e.level === 'warning') console.error('renderer:', e.message); });
 
-  ipcMain.handle('init', () => ({
+  // the scene is built for one Mac, so the window waits for its description, but not for long
+  ipcMain.handle('init', async () => { if (MAC) await Promise.race([asked, new Promise(r => setTimeout(r, 4000))]); return {
     state: state(), icons: [...icons].filter(([, u]) => u).map(([p, url]) => ({ path: p, url })),
     earth: Object.fromEntries(['day', 'night', 'bump_roughness_clouds'].map(n => [n, fs.readFileSync(path.join(root, 'assets', 'earth', `earth_${n}_4096.jpg`))])),
-  }));
-  ipcMain.handle('action', (_e, name) => { if (Object.hasOwn(actions, name)) actions[name](); });
+  }; });
+  ipcMain.handle('action', (_e, name, value) => { if (Object.hasOwn(actions, name)) actions[name](name === 'lidName' ? value : undefined); });
   ipcMain.handle('stress', (_e, kind) => (kind ? stress.start(kind) : (stress.stop(), stress.status())));
 
   win.loadFile(path.join(root, 'dist', 'index.html'));

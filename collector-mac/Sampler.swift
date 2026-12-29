@@ -12,7 +12,7 @@ final class Sampler {
         battery = readBattery()
         Out.emit("{\"type\":\"static\",\"os\":\"mac\",\"cpu\":\(str(sysctlText("machdep.cpu.brand_string"))),\"cores\":\(cores)," +
             "\"fast\":\(sysctlValue("hw.perflevel0.physicalcpu", Int32(0)) ?? 0),\"calm\":\(sysctlValue("hw.perflevel1.physicalcpu", Int32(0)) ?? 0)," +
-            "\"ram\":\(total),\"host\":\(str(sysctlText("kern.hostname"))),\"nvidia\":null,\"chassis\":\"\(battery == nil ? "desktop" : "laptop")\"}")
+            "\"ram\":\(total),\"host\":\(str(sysctlText("kern.hostname"))),\"nvidia\":null,\"chassis\":\"\(battery == nil ? "desktop" : "laptop")\",\(describeMac(smc.fans))}")
         cards.onChange = Trace.networkChanged
         at = upTime()
         prev = procs.sample(at); _ = coreLoad(); disk = diskCounters(); power.sample(at); gpu.sample(at); _ = cards.sample(at)
@@ -65,6 +65,7 @@ final class Sampler {
         let w = power.watts
         b += ",\"power\":{\"system\":\(num(smc.watts ?? battery?.system, 1000)),\"cpu\":\(num(w["cpu"], 1000)),\"gpu\":\(num(w["gpu"], 1000)),\"ane\":\(num(w["ane"], 1000)),\"dram\":\(num(w["dram"], 1000))}"
         b += ",\"ports\":\(ports)"
+        if smc.fans ?? 0 > 0 { b += ",\"fans\":[\(smc.speeds.map { num($0) }.joined(separator: ","))]" }
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         b += ",\"uptime\":\(uptime()),\"fg\":\(front),\"idle\":\(Int64(idle * 1000))"

@@ -10,16 +10,16 @@ const $ = id => document.getElementById(id);
 
 async function main() {
   const init = await pulse.init();
-  setPlatform(init.state.platform);
+  setPlatform(init.state.platform, init.state.mac);
   setLang(init.state.lang);
   await Promise.all(['400', '500', '600'].flatMap(w => [document.fonts.load(`${w} 20px FiraGO`, 'ა'), document.fonts.load(`${w} 20px FiraGO`, 'a1')]));
   let state = init.state, selected = null, spot = null, last = null, eco = false;
   const relief = new Relief();
   const calm = () => stage.setChill(state.chill || eco);
-  const world = $('world'), stage = new Stage($('scene'), world);
+  const world = $('world'), stage = new Stage($('scene'), world, init.state.mac);
   const hud = new Hud(
     stage,
-    name => pulse.action(name),
+    (name, value) => pulse.action(name, value),
     sel => { selected = sel?.type === 'app' ? sel.id : null; stage.focus(sel); },
     id => { spot = id; stage.orbs.hovered = id; },
     async kind => {
@@ -35,17 +35,19 @@ async function main() {
     stage.laptop.setIconImage(path, url);
   };
   init.icons.forEach(addIcon);
-  stage.setMode(state.mode); stage.setFinish(state.finish); stage.morph = 1;
+  const dressMac = st => { if (MAC) { stage.setFinish(st.finish); stage.setName(st.lidShown ? st.lidName : ''); } };
+  stage.setMode(state.mode); dressMac(state); stage.morph = 1;
   calm();
   hud.setState(state);
-  if (!state.seenHelp) hud.help();
+  const greet = () => { if (!state.seenHelp) hud.help(); };
+  if (state.askFinish) hud.askFinish(greet); else greet();
 
   const resize = () => { hud.insets(); stage.resize(innerWidth, innerHeight); if (last) for (const m of Object.values(hud.m)) hud.drawMetric(m); };
   addEventListener('resize', resize);
   resize();
 
   pulse.on('icon', addIcon);
-  pulse.on('state', st => { state = st; stage.setMode(st.mode); stage.setFinish(st.finish); calm(); hud.setState(st); });
+  pulse.on('state', st => { state = st; stage.setMode(st.mode); dressMac(st); calm(); hud.setState(st); });
   pulse.on('notice', text => hud.notice(text));
   pulse.on('stress', st => hud.setStress(st));
   pulse.on('snapshot', s => {
@@ -117,9 +119,9 @@ async function main() {
   // ---- keyboard
   const MOVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
   addEventListener('keydown', e => {
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || e.target.tagName === 'INPUT') return;
     if (MOVE.has(e.code)) { stage.keys.add(e.code); e.preventDefault(); }
-    else if (e.key === 'Escape') { if (!$('help').hidden) { $('help').hidden = true; pulse.action('helpSeen'); } else { hud.select(null); stage.home(); } }
+    else if (e.key === 'Escape') { if (!$('help').hidden) $('help').click(); else { hud.select(null); stage.home(); } }
     else if (e.key === 'F11') { e.preventDefault(); pulse.action('fullscreen'); }
     else if (e.code === 'KeyH') hud.togglePanels();
     else if (e.code === 'KeyC') pulse.action('chill');

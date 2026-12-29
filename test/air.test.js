@@ -46,12 +46,11 @@ test('MacBook: the keyboard is there from far away and gone near the chip and th
   assert.equal(present({ x: 0, y: -9, z: 3 }), 0);
 });
 
-test('MacBook: four colours, the same ones in the settings, in the menu and in the scene; no Apple logo', async () => {
-  const { FINISHES } = await import('../src/renderer/scene/air.js'), { strings } = require('../src/main/strings'), ids = Object.keys(FINISHES);
-  assert.deepEqual(ids, ['starlight', 'midnight', 'silver', 'space']);
-  assert.match(read('src/main/main.js'), new RegExp(`FINISHES = \\[${ids.map(i => `'${i}'`).join(', ')}\\]`));
+test('Mac: the same colours in the settings, in the menu, in the scene and in the list of models; no Apple logo', async () => {
+  const { FINISHES } = await import('../src/renderer/scene/air.js'), { strings } = require('../src/main/strings'), macs = require('../src/main/macs'), ids = Object.keys(FINISHES).sort();
+  assert.deepEqual([...macs.FINISHES].sort(), ids);
   globalThis.document ??= { documentElement: {} };
   const i18n = await import('../src/renderer/i18n.js?air');
-  for (const l of ['ka', 'en']) { i18n.setLang(l); assert.deepEqual(Object.keys(i18n.T.finishes), ids); assert.deepEqual(Object.keys(strings(true)[l].mac.finishes), ids); }
+  for (const l of ['ka', 'en']) { i18n.setLang(l); assert.deepEqual(Object.keys(i18n.T.finishes).sort(), ids); assert.deepEqual(Object.keys(strings(true)[l].mac.finishes).sort(), ids); }
   for (const f of ['laptop', 'm3', 'air']) assert.doesNotMatch(read(`src/renderer/scene/${f}.js`), /\uF8FF|\\uF8FF/);
 });

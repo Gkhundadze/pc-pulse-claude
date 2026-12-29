@@ -7,11 +7,12 @@ import { Backdrop } from './backdrop.js';
 import { Fireworks, FlowField, LANE, Pipes } from './flow.js';
 import { Globe, GLOBE_POS, GLOBE_R, isSatelliteOrg } from './globe.js';
 import { GpuStress } from '../stressGpu.js';
+import { LID } from './air.js';
 import { BEHIND, Disc, Mirror } from './ground.js';
 import { Glide } from '../glide.js';
 import { fit, LOW, Orbit } from './orbit.js';
 import { BITS, Laptop, LINES, NIC, PARTS } from './laptop.js';
-import { HITS, MacBook, NAMES, useMacBook } from './m3.js';
+import { HITS, MacBook, NAMES, useMac } from './m3.js';
 import { D, Pcb, SPOTS, W, Y } from './pcb.js';
 import { CARD } from './lines.js';
 import { Network, ROUTER } from './network.js';
@@ -47,11 +48,11 @@ export const thick = w => 0.010 + 0.034 * Math.sqrt(Math.min(20, Math.max(0, w))
 const REST = '~'; // the part of the energy that no program explains: the screen and everything else
 
 export class Stage {
-  constructor(canvas, surface) {
+  constructor(canvas, surface, mac) {
     if (MAC) {
-      useMacBook(PAD);
-      PLACE.battery = { p: V(-2.12, 0.36, SPOTS.battery[1]), r: 0 };
-      for (const id of ['magsafe', 'usb1', 'usb2']) PLACE[id] = { p: V(SPOTS[id][0], 0.36, SPOTS[id][1]), r: 0 };
+      useMac(PAD, mac);
+      if (SPOTS.battery) PLACE.battery = { p: V(SPOTS.fan ? -1.68 : -2.12, 0.36, SPOTS.battery[1]), r: 0 };
+      for (const id of ['mains', 'magsafe', 'usb1', 'usb2']) if (SPOTS[id]) PLACE[id] = { p: V(SPOTS[id][0], 0.36, SPOTS[id][1]), r: 0 };
     }
     this.energy = new Map();
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false, stencil: false });
@@ -96,7 +97,7 @@ export class Stage {
     }
 
     this.back = new Backdrop();
-    this.laptop = MAC ? new MacBook(env) : new Laptop(env);
+    this.laptop = MAC ? new MacBook(env, mac) : new Laptop(env);
     this.globe = new Globe();
     this.gpuStress = new GpuStress();
     this.satTest = false;
@@ -242,7 +243,7 @@ export class Stage {
   // Energy flows from the battery, or from the socket of the charger, to the programs. The rest goes to the screen.
   setEnergy(s) {
     const e = MAC ? s.energy : null, keep = new Set();
-    this.source = e ? PLACE[e.source] ? e.source : 'magsafe' : null;
+    this.source = e ? [e.source, 'mains', 'magsafe', 'usb1'].find(id => PLACE[id]) : null;
     if (e) {
       const of = new Map(e.apps.map(a => [a.id, a.watts]));
       for (const [id, watts, lane] of [...s.apps.map(a => [a.id, of.get(a.id) ?? 0, a.slot - 4]), [REST, e.rest, 0]]) {
@@ -270,7 +271,10 @@ export class Stage {
       for (; e.acc >= 1; e.acc--) this.flow.kinds.energy.spawn(r.row, GLOW.energy, pt, r.len / speed, 0.055 + e.thick * 0.9, Math.random(), x, rest ? 0 : y, 0, 0);
     }
   }
-  wayToScreen(p) { const to = V(-2.62, 0.75, -2.32); return bezier(p.clone(), V(-3.35, 1.05, p.z - 0.5), V(-3.35, 1.05, -1.5), to); }
+  wayToScreen(p) {
+    const box = this.laptop.box, to = box ? box.position.clone().add(V(-0.5, 0.45, 0.3)) : V(-LID.w / 2 + 0.73, LID.y + 0.45, LID.z - 0.06); // a mini and a Studio do not feed their screen
+    return bezier(p.clone(), V(-3.35, 1.05, p.z - 0.5), V(-3.35, 1.05, -1.5), to);
+  }
   energyPoint(id) {
     const p = PLACE[this.source]?.p;
     if (!p) return null;
@@ -303,6 +307,7 @@ export class Stage {
 
   // Another animation: every road bends from its old shape into the new one.
   setFinish(id) { this.laptop.setFinish?.(id); }
+  setName(text) { this.laptop.setName?.(text); } // on the back of the Mac
   setMode(mode) {
     if (!MODES.includes(mode) || mode === this.mode) return;
     this.mode = mode;

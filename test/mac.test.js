@@ -200,7 +200,7 @@ test('MacBook: one chip with its memory beside it, every line has its place and 
   const pcb = await import('../src/renderer/scene/pcb.js'), laptop = await import('../src/renderer/scene/laptop.js'), m3 = await import('../src/renderer/scene/m3.js'), i18n = await import('../src/renderer/i18n.js?board');
   const THREE = await import('three'), windows = JSON.stringify([pcb.SPOTS, laptop.BITS]);
   assert.match(windows, /bios.*fan|fan.*bios/); // nothing changes until the MacBook is asked for
-  m3.useMacBook(new THREE.Vector3());
+  m3.useMac(new THREE.Vector3());
   i18n.setPlatform('darwin');
   const { BUSES, D, SPOTS, W, Pcb } = pcb, { BITS, LINES, PARTS } = laptop;
   for (const gone of ['fan', 'fins', 'bios', 'chipset', 'coin', 'lan', 'magnet']) assert.ok(!(gone in SPOTS) && !(gone in BITS), gone);
@@ -230,7 +230,7 @@ test('MacBook: one chip with its memory beside it, every line has its place and 
   assert.equal(Pcb.near(0.9, -0.44, 0.012, true), 'mem-gpu'); assert.equal(Pcb.near(0.9, -0.44, 0.012), null);
 
   // macOS counts the efficiency cores first
-  const c = m3.cores(8, 4);
+  const c = m3.cores(8);
   assert.deepEqual(c.map(x => x.fast), [false, false, false, false, true, true, true, true]);
   assert.ok(c.every(x => inside([x.x, x.z, x.w, x.d], x.fast ? SPOTS.fast : SPOTS.calm)));
   assert.equal(new Set(c.map(x => `${x.x.toFixed(3)},${x.z.toFixed(3)}`)).size, 8);

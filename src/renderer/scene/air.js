@@ -3,12 +3,37 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Y } from './pcb.js';
 
 // The case of a 15-inch MacBook Air: 340.4 × 237.6 mm. The board inside keeps its size, the case is drawn around it.
-export const CASE = { w: 6.7, d: 6.7 * 237.6 / 340.4, r: 0.30, thick: 0.15, top: Y + 0.015 };
-export const LID = { h: CASE.d - 0.06, tilt: -0.34, y: CASE.top + 0.025, z: -CASE.d / 2 + 0.075 };
-export const SCREEN = { w: 6.46, h: 6.46 * 1864 / 2880, up: 0.05, r: 0.15 }; // 2880 × 1864 points, 15.3 inches
+// hole: how far in from the edge the opening for the board begins.
+const AIR = { w: 6.7, d: 6.7 * 237.6 / 340.4, r: 0.30, thick: 0.15, top: Y + 0.015, hole: 0.20 };
+export const CASE = { ...AIR };
+const AIR_LID = { w: CASE.w, r: CASE.r, thick: CASE.thick, h: CASE.d - 0.06, tilt: -0.34, y: CASE.top + 0.025, z: -CASE.d / 2 + 0.075 }, AIR_SCREEN = { w: 6.46, h: 6.46 * 1864 / 2880, up: 0.05, r: 0.15 };
+export const LID = { ...AIR_LID };
+export const SCREEN = { ...AIR_SCREEN }; // 2880 × 1864 points, 15.3 inches
 
-// Anodised aluminium. The lights of the scene are blue, so the metal is warmer here than on paper.
-export const FINISHES = { starlight: [0xf3e2c8, '#e6dcc8'], midnight: [0x2c333f, '#2e3642'], silver: [0xe4e2de, '#dfe1e3'], space: [0x85827f, '#84858a'] };
+// The other Macs. All MacBooks have nearly the same proportions (within 1%); a Pro is thicker and its lid thinner. An iMac, a mini and a
+// Studio have no lid: their screen stands behind the board, which lies in front of it as if it had been pulled out on its tray.
+export function shape({ form }) {
+  Object.assign(CASE, AIR); Object.assign(LID, AIR_LID); Object.assign(SCREEN, AIR_SCREEN);
+  if (form === 'pro') { CASE.thick = 0.23; LID.thick = 0.11; }
+  if (form === 'imac') { Object.assign(LID, { w: 5.7, r: 0.12, thick: 0.10, h: 3.86, tilt: -0.05, y: 0.78, z: -3.0 }); Object.assign(SCREEN, { w: 5.46, h: 5.46 * 9 / 16, up: 0.275, r: 0.03 }); }
+  if (form === 'mini' || form === 'studio') {
+    Object.assign(CASE, { w: 7.0, d: 4.97, r: 0.75, hole: 0.35 });
+    Object.assign(LID, { w: 5.7, r: 0.08, thick: 0.09, h: 3.28, tilt: -0.04, y: 1.42, z: -3.0 }); Object.assign(SCREEN, { w: 5.56, h: 5.56 * 9 / 16, up: 0, r: 0.02 });
+  }
+}
+
+// Anodised aluminium: the metal, and the same colour in the settings. The lights of the scene are blue, so the metal is warmer here than on paper.
+export const FINISHES = {
+  starlight: [0xf3e2c8, '#e6dcc8'], midnight: [0x2c333f, '#2e3642'], silver: [0xe4e2de, '#dfe1e3'], space: [0x85827f, '#84858a'], black: [0x303236, '#33343a'], sky: [0xb9cbd8, '#c3d5e2'], gold: [0xeec4a4, '#ecd0ba'],
+  blue: [0x3f78b5, '#4c86c4'], green: [0x3f9478, '#4f9c82'], pink: [0xe0585f, '#e2737a'], yellow: [0xeeb030, '#f0ba45'], orange: [0xec7434, '#ee834a'], purple: [0x7a70bd, '#8279c2'],
+};
+// The colour of the mark and of the name: they shine on dark metal, are darker on bright metal, and nearly white on a coloured iMac.
+export function shine(id) {
+  const c = new THREE.Color(FINISHES[id][0]);
+  if (id === 'midnight' || id === 'black') return c.multiplyScalar(id === 'black' ? 2.6 : 1.9);
+  if (['blue', 'green', 'pink', 'yellow', 'orange', 'purple'].includes(id)) return c.lerp(new THREE.Color(0xffffff), 0.7);
+  return c.multiplyScalar(0.34);
+}
 
 // Matt metal: a wide soft reflection wanders over it when the camera turns, and no edge is ever so bright that it glows like a lamp.
 export function matt(m) {
@@ -48,13 +73,16 @@ const edge = (y, e, down, n = 5) => Array.from({ length: n + 1 }, (_, i) => { co
 
 const SOFT = 0.045;
 export function base() {
-  const { w, d, r, thick, top } = CASE;
-  return slab(w, d, r, [[0.20, top - 0.07, -1, 0], [0.20, top - 0.008, -1, 0], [0.192, top, 0, 1], ...edge(top, SOFT, false), ...edge(top - thick, SOFT, true)], [false, true]);
+  const { w, d, r, thick, top, hole } = CASE;
+  return slab(w, d, r, [[hole, top - 0.07, -1, 0], [hole, top - 0.008, -1, 0], [hole - 0.008, top, 0, 1], ...edge(top, SOFT, false), ...edge(top - thick, SOFT, true)], [false, true]);
 }
 // stands on its lower edge, the screen looks to +z
 export function lid() {
-  return slab(CASE.w, LID.h, CASE.r, [...edge(CASE.thick / 2, SOFT, false), ...edge(-CASE.thick / 2, SOFT, true)]).rotateX(Math.PI / 2).translate(0, LID.h / 2, 0);
+  const half = LID.thick / 2, soft = Math.min(SOFT, half * 0.9);
+  return slab(LID.w, LID.h, LID.r, [...edge(half, soft, false), ...edge(-half, soft, true)]).rotateX(Math.PI / 2).translate(0, LID.h / 2, 0);
 }
+// a closed box that stands on y = 0: the Mac mini and the Mac Studio, in the scale of their screen
+export const block = (w, h, d, r) => slab(w, d, r, [...edge(h, 0.05, false), ...edge(0, 0.03, true)]);
 
 // a flat plate with round corners, which looks to +z; the picture on it goes from 0 to 1
 export function plate(w, h, r, below = r) {

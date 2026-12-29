@@ -55,7 +55,8 @@ const ka = {
   stressBtns: { cpu: 'CPU ბირთვები', gpu: 'GPU შეიდერი', ram: 'RAM ნაკადი', disk: 'Disk I/O', combo: 'სრული ტესტი' },
   stressStop: 'გაჩერება', diskScore: (w, r, cached) => `წერს ${w} · კითხულობს ${r} მბ/წმ${cached ? ' (ქეშიდან)' : ''}`,
   stressRunning: (name, sec) => `მიმდინარეობს ${name} · დარჩა ${sec} წმ`,
-  finish: 'MacBook-ის ფერი', finishes: { starlight: 'Starlight', midnight: 'Midnight', silver: 'Silver', space: 'Space Gray' },
+  finish: 'Mac-ის ფერი', finishes: { starlight: 'Starlight', midnight: 'Midnight', silver: 'Silver', space: 'Space Gray', black: 'Space Black', sky: 'Sky Blue', gold: 'Gold', blue: 'ლურჯი', green: 'მწვანე', pink: 'ვარდისფერი', yellow: 'ყვითელი', orange: 'ნარინჯისფერი', purple: 'იისფერი' },
+  askFinish: ['რა ფერისაა შენი Mac?', 'ამ კომპიუტერმა თავისი ფერი არ თქვა. აირჩიე და ასეთი დაიხატება. შეცვლა მარცხენა პანელიდანაც შეგიძლია.'], lid: { name: 'სახელი', show: 'სახელის ჩვენება', hint: 'ჩანს მხოლოდ ამ ნახატზე, Mac-ის უკანა მხარეს. არსად იგზავნება.' },
   chassisLabel: 'მოწყობილობა',
   chassisAuto: 'ავტო',
   chassisModes: { laptop: 'ლეპტოპი', desktop: 'დესკტოპი' },
@@ -143,25 +144,25 @@ const ka = {
   mac: {
     parts: {
       cpu: ['პროცესორი', n => `ჩიპის ის ნაწილი, რომელიც ყველა ბრძანებას ასრულებს. ყვითელი სვეტები მისი ${n} ბირთვია: მარცხნივ სწრაფები, მარჯვნივ ეკონომიურები. რაც უფრო მაღალია სვეტი, მით მეტს მუშაობს.`],
-      gpu: ['ვიდეოპროცესორი', () => 'მხატვარი: ხატავს ყველაფერს, რასაც ეკრანზე ხედავ. ცალკე ბარათი არ არის, იმავე M3 ჩიპშია. იისფერი სვეტები მისი 10 ბირთვია. macOS მხოლოდ მათ საერთო დატვირთვას აჩვენებს, ამიტომ ყველა ერთნაირად ანათებს.'],
+      gpu: ['ვიდეოპროცესორი', () => 'მხატვარი: ხატავს ყველაფერს, რასაც ეკრანზე ხედავ. ცალკე ბარათი არ არის, იმავე {chip} ჩიპშია. იისფერი სვეტები მისი {gpu} ბირთვია. macOS მხოლოდ მათ საერთო დატვირთვას აჩვენებს, ამიტომ ყველა ერთნაირად ანათებს.'],
       ram: ['საერთო მეხსიერება', () => 'სამუშაო მაგიდა, რომელსაც პროცესორი და ვიდეოპროცესორი ერთად იყენებენ, ამიტომ ერთმანეთისთვის არაფრის გადაწერა არ სჭირდებათ. ჩიპის გვერდით, იმავე ფირფიტაზე დგას. ანთებული უჯრები დაკავებული ადგილია.'],
-      disk: ['დისკი (NAND)', () => 'საწყობი: ამ ორ ჩიპში ინახება ფაილები, ფოტოები და პროგრამები, მათ შორის გამორთვის შემდეგაც. დაფაზეა მირჩილული და არ იცვლება.'],
+      disk: ['დისკი (NAND)', () => 'საწყობი: ამ ჩიპებში ინახება ფაილები, ფოტოები და პროგრამები, მათ შორის გამორთვის შემდეგაც. დაფაზეა მირჩილული და არ იცვლება.'],
       net: ['Wi-Fi', () => 'კარი ინტერნეტში: ყველაფერი, რასაც იწერ ან აგზავნი, აქ გაივლის. ლურჯი რგოლები მიღებული სიგნალია, ნარინჯისფერი გაცემული. ოთხი სვეტი სიგნალის სიძლიერეს აჩვენებს.'],
       cable: ['ქსელის კაბელი', () => 'Ethernet კაბელი, რომელიც USB-C ადაპტერითაა შეერთებული. მონაცემები სინათლის წერტილებად მიდის და მოდის. კაბელი აქ მხოლოდ მაშინ ჩანს, როცა ადაპტერი მუშაობს.'],
     },
     bits: {
-      m3: ['M3 ჩიპი', 'ერთი ჩიპი, რომელშიც თითქმის მთელი კომპიუტერია: პროცესორი, ვიდეოპროცესორი და Neural Engine. მეხსიერებაც გვერდით, იმავე ფირფიტაზე უდგას. ვენტილატორი არ აქვს, სითბოს ალუმინის კორპუსი იღებს.'],
-      fast: ['სწრაფი ბირთვები', 'ოთხი ძლიერი ბირთვი მძიმე საქმისთვის: ვიდეოს დამუშავება, თამაში, დიდი საიტები. მეტ დენს ხარჯავს, ამიტომ მსუბუქი საქმისას ხშირად ისვენებს.'],
-      calm: ['ეკონომიური ბირთვები', 'ოთხი მომჭირნე ბირთვი ფონური საქმისთვის: ფოსტა, სინქრონიზაცია, მუსიკა. ცოტა დენს ხარჯავს, ამიტომ ბატარეა დიდხანს ძლებს.'],
-      npu: ['Neural Engine', 'ხელოვნური ინტელექტის ნაწილი, 16 ბირთვით: სახეებს ცნობს ფოტოებში, ხმას ტექსტად აქცევს. macOS მის დატვირთვას არ აჩვენებს, მხოლოდ ვატებს. სანამ დენს არ ხარჯავს ან მონაცემი არ არის, ჩაბნელებულია.'],
+      m3: ['{chip} ჩიპი', 'ერთი ჩიპი, რომელშიც თითქმის მთელი კომპიუტერია: პროცესორი, ვიდეოპროცესორი და Neural Engine. მეხსიერებაც გვერდით, იმავე ფირფიტაზე უდგას. {cool}'],
+      fast: ['სწრაფი ბირთვები', '{fast} ძლიერი ბირთვი მძიმე საქმისთვის: ვიდეოს დამუშავება, თამაში, დიდი საიტები. მეტ დენს ხარჯავს, ამიტომ მსუბუქი საქმისას ხშირად ისვენებს.'],
+      calm: ['ეკონომიური ბირთვები', '{calm} მომჭირნე ბირთვი ფონური საქმისთვის: ფოსტა, სინქრონიზაცია, მუსიკა. ცოტა დენს ხარჯავს{thrift}.'],
+      npu: ['Neural Engine', 'ხელოვნური ინტელექტის ნაწილი, {npu} ბირთვით: სახეებს ცნობს ფოტოებში, ხმას ტექსტად აქცევს. macOS მის დატვირთვას არ აჩვენებს, მხოლოდ ვატებს. სანამ დენს არ ხარჯავს ან მონაცემი არ არის, ჩაბნელებულია.'],
       pmic: ['კვების ჩიპი', 'დამტენიდან ან ბატარეიდან დენს იღებს, ძაბვას ამცირებს და ყველა ნაწილს უნაწილებს.'],
       magsafe: ['MagSafe', 'მაგნიტიანი დამტენის ბუდე. სანთელი ანთია, როცა კაბელი შეერთებულია.'],
-      usb1: ['USB-C', 'მარცხენა მხარეს ორი ასეთი ბუდეა: დამტენისთვის, ეკრანისთვის, დისკისთვის ან ქსელის ადაპტერისთვის. სანთელი ანთია, როცა რამე შეერთებულია.'],
-      usb2: ['USB-C', 'მარცხენა მხარეს ორი ასეთი ბუდეა: დამტენისთვის, ეკრანისთვის, დისკისთვის ან ქსელის ადაპტერისთვის. სანთელი ანთია, როცა რამე შეერთებულია.'],
+      usb1: ['USB-C', 'ბუდე დამტენისთვის, ეკრანისთვის, დისკისთვის ან ქსელის ადაპტერისთვის. სანთელი ანთია, როცა რამე შეერთებულია.'],
+      usb2: ['USB-C', 'ბუდე დამტენისთვის, ეკრანისთვის, დისკისთვის ან ქსელის ადაპტერისთვის. სანთელი ანთია, როცა რამე შეერთებულია.'],
       battery: ['ბატარეა', 'კორპუსის უმეტეს ნაწილს ბატარეა იკავებს. ანთებული უჯრები ნამდვილ დამუხტვას აჩვენებს.'],
       pad: ['ტრეკპადი', 'ანათებს, როცა ტრეკპადს, მაუსს ან კლავიატურას იყენებ.'],
-      'line-mem-cpu': ['პროცესორი და საერთო მეხსიერება', 'ყვითელი სინათლე პროცესორის წილია. ხაზები მეხსიერების ორივე ჩიპთან მიდის, იქვე, სადაც ვიდეოპროცესორისა. სიკაშკაშე მეხსიერების ნამდვილ ვატებს მიჰყვება, წილი კი ≈ ითვლება პროცესორისა და ვიდეოპროცესორის ვატებით.'],
-      'line-mem-gpu': ['ვიდეოპროცესორი და საერთო მეხსიერება', 'იისფერი სინათლე ვიდეოპროცესორის წილია. სურათებს იმავე ორ ჩიპში ინახავს, რომელსაც პროცესორი იყენებს. სიკაშკაშე მეხსიერების ნამდვილ ვატებს მიჰყვება, წილი კი ≈ ითვლება.'],
+      'line-mem-cpu': ['პროცესორი და საერთო მეხსიერება', 'ყვითელი სინათლე პროცესორის წილია. ხაზები მეხსიერების ჩიპებთან მიდის, იქვე, სადაც ვიდეოპროცესორისა. სიკაშკაშე მეხსიერების ნამდვილ ვატებს მიჰყვება, წილი კი ≈ ითვლება პროცესორისა და ვიდეოპროცესორის ვატებით.'],
+      'line-mem-gpu': ['ვიდეოპროცესორი და საერთო მეხსიერება', 'იისფერი სინათლე ვიდეოპროცესორის წილია. სურათებს იმავე ჩიპებში ინახავს, რომლებსაც პროცესორი იყენებს. სიკაშკაშე მეხსიერების ნამდვილ ვატებს მიჰყვება, წილი კი ≈ ითვლება.'],
       'line-ssd': ['ჩიპი და დისკი', 'ფირუზისფერი სინათლე წაკითხული ფაილებია, იისფერ-ვარდისფერი კი ჩაწერილი.'],
       'line-wifi': ['ჩიპი და Wi-Fi', 'ლურჯი სინათლე ინტერნეტიდან მოდის, ნარინჯისფერი ინტერნეტში მიდის.'],
       'line-touch': ['ტრეკპადის ხაზი', 'შენი თითის მოძრაობა აქედან მიდის ჩიპთან.'],
@@ -172,7 +173,23 @@ const ka = {
       'line-usbdc': ['დენი USB-C-იდან', 'ანათებს, როცა კომპიუტერი USB-C-ით იკვებება.'],
       'line-charge': ['ბატარეა და კვების ჩიპი', 'მწვანე სინათლე ბატარეისკენ მიდის, როცა იმუხტება. ყვითელი ბატარეიდან მოდის, როცა დამტენი არ არის.'],
     },
-    kv: { watts: 'ხარჯავს', chip: 'ჩიპის ტემპერატურა', whole: 'მთელი კომპიუტერი ხარჯავს', shared: 'საერთო მეხსიერებიდან იღებს', w: v => `${v < 10 ? v.toFixed(2) : v.toFixed(1)} ვტ`, noData: 'მონაცემი არ არის', rests: 'ისვენებს', plugged: 'შეერთებულია', empty: 'ცარიელია', charging: 'იმუხტება', full: 'დამტენი შეერთებულია', drains: 'ბატარეაზე მუშაობს' },
+    kv: { watts: 'ხარჯავს', chip: 'ჩიპის ტემპერატურა', whole: 'მთელი კომპიუტერი ხარჯავს', shared: 'საერთო მეხსიერებიდან იღებს', w: v => `${v < 10 ? v.toFixed(2) : v.toFixed(1)} ვტ`, noData: 'მონაცემი არ არის', rests: 'ისვენებს', plugged: 'შეერთებულია', empty: 'ცარიელია', charging: 'იმუხტება', full: 'დამტენი შეერთებულია', drains: 'ბატარეაზე მუშაობს', speed: 'ტრიალებს', rpm: v => `${v} ბრ/წთ`, still: 'გაჩერებულია' },
+    // what is said only about some Macs
+    words: { still: 'ვენტილატორი არ აქვს, სითბოს კორპუსი იღებს.', fan: 'ცხელ ჰაერს ვენტილატორი აგდებს გარეთ.', lasts: ', ამიტომ ბატარეა დიდხანს ძლებს', cool: ', ამიტომ კომპიუტერი გრილი და ჩუმი რჩება' },
+    fan: ['ვენტილატორი', 'ცხელ ჰაერს კორპუსიდან გარეთ აგდებს. ნახატზე ისე ტრიალებს, როგორც სენსორი აჩვენებს. თუ მონაცემი არ არის, დგას.'],
+    second: ['დანარჩენი ბირთვები', '{calm} ბირთვი, რომლებიც სწრაფებს ეხმარება, როცა ბევრი საქმე ერთდროულად კეთდება.'],
+    desk: {
+      cable: ['ქსელის კაბელი', () => 'Ethernet კაბელი. მონაცემები სინათლის წერტილებად მიდის და მოდის. კაბელი აქ მხოლოდ მაშინ ჩანს, როცა ქსელის ბუდე მუშაობს.'],
+      bits: {
+        pmic: ['კვების ჩიპი', 'როზეტიდან მოსულ დენს იღებს, ძაბვას ამცირებს და ყველა ნაწილს უნაწილებს.'],
+        mains: ['დენის ბუდე', 'ეს კომპიუტერი პირდაპირ როზეტიდან იკვებება. ბატარეა არ აქვს.'],
+        usb1: ['USB-C', 'ბუდე ეკრანისთვის, დისკისთვის ან სხვა მოწყობილობისთვის. სანთელი ანთია, როცა რამე შეერთებულია.'], usb2: ['USB-C', 'ბუდე ეკრანისთვის, დისკისთვის ან სხვა მოწყობილობისთვის. სანთელი ანთია, როცა რამე შეერთებულია.'],
+        pad: ['კლავიატურა და მაუსი', 'ანათებს, როცა კლავიატურას, მაუსს ან ტრეკპადს იყენებ.'],
+        'line-touch': ['კლავიატურისა და მაუსის ხაზი', 'შენი მოძრაობა და დაჭერილი ღილაკები აქედან მიდის ჩიპთან.'],
+        'line-mains': ['დენი როზეტიდან', 'ანათებს, სანამ კომპიუტერი ჩართულია.'],
+      },
+      rest: 'დანარჩენი ნაწილები',
+    },
   },
 };
 
@@ -222,7 +239,8 @@ const en = {
   stressBtns: { cpu: 'CPU Cores', gpu: 'GPU Shader', ram: 'RAM Stream', disk: 'Disk I/O', combo: 'Full Stress' },
   stressStop: 'Stop', diskScore: (w, r, cached) => `write ${w} · read ${r} MB/s${cached ? ' (cache)' : ''}`,
   stressRunning: (name, sec) => `Running ${name} · ${sec}s left`,
-  finish: 'MacBook colour', finishes: { starlight: 'Starlight', midnight: 'Midnight', silver: 'Silver', space: 'Space Gray' },
+  finish: 'Mac colour', finishes: { starlight: 'Starlight', midnight: 'Midnight', silver: 'Silver', space: 'Space Gray', black: 'Space Black', sky: 'Sky Blue', gold: 'Gold', blue: 'Blue', green: 'Green', pink: 'Pink', yellow: 'Yellow', orange: 'Orange', purple: 'Purple' },
+  askFinish: ['What colour is your Mac?', 'This computer did not tell its colour. Choose it, and the Mac is drawn that way. You can change it later in the left panel.'], lid: { name: 'Name', show: 'Show the name', hint: 'Seen only in this drawing, on the back of the Mac. It is never sent anywhere.' },
   chassisLabel: 'Device',
   chassisAuto: 'Auto',
   chassisModes: { laptop: 'Laptop', desktop: 'Desktop PC' },
@@ -309,25 +327,25 @@ const en = {
   mac: {
     parts: {
       cpu: ['Processor', n => `The part of the chip that carries out every command. The yellow columns are its ${n} cores: the fast ones on the left, the efficient ones on the right. The taller a column, the harder it works.`],
-      gpu: ['Graphics processor', () => 'The painter: it draws everything you see on the screen. It is not a separate card but a part of the same M3 chip. The violet columns are its 10 cores. macOS tells only how busy they are together, so they all shine alike.'],
+      gpu: ['Graphics processor', () => 'The painter: it draws everything you see on the screen. It is not a separate card but a part of the same {chip} chip. The violet columns are its {gpu} cores. macOS tells only how busy they are together, so they all shine alike.'],
       ram: ['Unified memory', () => 'The desk that the processor and the graphics processor share, so they never have to copy anything for each other. It stands beside the chip on the same base. Lit cells are taken space.'],
-      disk: ['Disk (NAND)', () => 'The warehouse: files, photos and programs are kept in these two chips, even when the power is off. They are soldered to the board and cannot be replaced.'],
+      disk: ['Disk (NAND)', () => 'The warehouse: files, photos and programs are kept in these chips, even when the power is off. They are soldered to the board and cannot be replaced.'],
       net: ['Wi-Fi', () => 'The door to the internet: everything you download or send passes through here. Blue rings are signal received, orange rings signal sent, and the four bars show the signal strength.'],
       cable: ['Network cable', () => 'An Ethernet cable, connected through a USB-C adapter. Data runs both ways as points of light. The cable is shown only while an adapter is working.'],
     },
     bits: {
-      m3: ['M3 chip', 'One chip that holds nearly the whole computer: the processor, the graphics processor and the Neural Engine. The memory stands beside it on the same base. There is no fan; the aluminium case takes the heat.'],
-      fast: ['Fast cores', 'Four strong cores for heavy work: editing video, games, large websites. They use more power, so they often rest while the work is light.'],
-      calm: ['Efficiency cores', 'Four thrifty cores for work in the background: mail, syncing, music. They use little power, which is why the battery lasts long.'],
-      npu: ['Neural Engine', 'The part for artificial intelligence, with 16 cores: it finds faces in photos and turns speech into text. macOS does not show how busy it is, only its watts. While it uses no power, or there is no data, it stays dark.'],
+      m3: ['{chip} chip', 'One chip that holds nearly the whole computer: the processor, the graphics processor and the Neural Engine. The memory stands beside it on the same base. {cool}'],
+      fast: ['Fast cores', '{fast} strong cores for heavy work: editing video, games, large websites. They use more power, so they often rest while the work is light.'],
+      calm: ['Efficiency cores', '{calm} thrifty cores for work in the background: mail, syncing, music. They use little power{thrift}.'],
+      npu: ['Neural Engine', 'The part for artificial intelligence, with {npu} cores: it finds faces in photos and turns speech into text. macOS does not show how busy it is, only its watts. While it uses no power, or there is no data, it stays dark.'],
       pmic: ['Power chip', 'Takes the current from the charger or the battery, lowers the voltage and shares it out to all parts.'],
       magsafe: ['MagSafe', 'The magnetic socket for the charger. The light is on while a cable is connected.'],
-      usb1: ['USB-C', 'There are two of these sockets on the left: for a charger, a screen, a disk or a network adapter. The light is on while something is connected.'],
-      usb2: ['USB-C', 'There are two of these sockets on the left: for a charger, a screen, a disk or a network adapter. The light is on while something is connected.'],
+      usb1: ['USB-C', 'A socket for a charger, a screen, a disk or a network adapter. The light is on while something is connected.'],
+      usb2: ['USB-C', 'A socket for a charger, a screen, a disk or a network adapter. The light is on while something is connected.'],
       battery: ['Battery', 'The battery fills most of the case. The lit cells show the real charge.'],
       pad: ['Trackpad', 'Lights up while you use the trackpad, a mouse or the keyboard.'],
-      'line-mem-cpu': ['Processor and unified memory', 'Yellow light is the share of the processor. The lines lead to both memory chips, the same ones the graphics processor uses. The brightness follows the real watts of the memory; the share is worked out (≈) from the watts of the processor and the graphics processor.'],
-      'line-mem-gpu': ['Graphics processor and unified memory', 'Violet light is the share of the graphics processor. It keeps its pictures in the same two chips the processor uses. The brightness follows the real watts of the memory; the share is worked out (≈).'],
+      'line-mem-cpu': ['Processor and unified memory', 'Yellow light is the share of the processor. The lines lead to the memory chips, the same ones the graphics processor uses. The brightness follows the real watts of the memory; the share is worked out (≈) from the watts of the processor and the graphics processor.'],
+      'line-mem-gpu': ['Graphics processor and unified memory', 'Violet light is the share of the graphics processor. It keeps its pictures in the same chips the processor uses. The brightness follows the real watts of the memory; the share is worked out (≈).'],
       'line-ssd': ['Chip and disk', 'Mint light is files being read, magenta light is files being saved.'],
       'line-wifi': ['Chip and Wi-Fi', 'Blue light comes from the internet, orange light goes out to it.'],
       'line-touch': ['Trackpad line', 'The movement of your finger reaches the chip here.'],
@@ -338,7 +356,22 @@ const en = {
       'line-usbdc': ['Current from USB-C', 'Lights up while the computer is powered over USB-C.'],
       'line-charge': ['Battery and power chip', 'Green light runs to the battery while it is charging. Yellow light comes from the battery while there is no charger.'],
     },
-    kv: { watts: 'Uses', chip: 'Chip temperature', whole: 'The whole computer uses', shared: 'Takes from the unified memory', w: v => `${v < 10 ? v.toFixed(2) : v.toFixed(1)} W`, noData: 'No data', rests: 'Resting', plugged: 'Connected', empty: 'Empty', charging: 'Charging', full: 'Charger connected', drains: 'Running on battery' },
+    kv: { watts: 'Uses', chip: 'Chip temperature', whole: 'The whole computer uses', shared: 'Takes from the unified memory', w: v => `${v < 10 ? v.toFixed(2) : v.toFixed(1)} W`, noData: 'No data', rests: 'Resting', plugged: 'Connected', empty: 'Empty', charging: 'Charging', full: 'Charger connected', drains: 'Running on battery', speed: 'Turning', rpm: v => `${v} rpm`, still: 'Standing still' },
+    words: { still: 'There is no fan; the case takes the heat.', fan: 'A fan blows the hot air out.', lasts: ', which is why the battery lasts long', cool: ', which keeps the computer cool and quiet' },
+    fan: ['Fan', 'It blows the hot air out of the case. In the drawing it turns the way the sensor says. When there is no data, it stands still.'],
+    second: ['The other cores', '{calm} cores that help the fast ones when much is to be done at once.'],
+    desk: {
+      cable: ['Network cable', () => 'An Ethernet cable. Data runs both ways as points of light. The cable is shown only while the network socket is working.'],
+      bits: {
+        pmic: ['Power chip', 'Takes the current that comes from the mains, lowers the voltage and shares it out to all parts.'],
+        mains: ['Power socket', 'This computer runs straight from the mains. It has no battery.'],
+        usb1: ['USB-C', 'A socket for a screen, a disk or another device. The light is on while something is connected.'], usb2: ['USB-C', 'A socket for a screen, a disk or another device. The light is on while something is connected.'],
+        pad: ['Keyboard and mouse', 'Lights up while you use the keyboard, the mouse or a trackpad.'],
+        'line-touch': ['Line of the keyboard and mouse', 'Your movements and the keys you press reach the chip here.'],
+        'line-mains': ['Current from the mains', 'Lights up while the computer is on.'],
+      },
+      rest: 'The other parts',
+    },
   },
 };
 
@@ -348,5 +381,27 @@ export let LANG = 'ka';
 // The same texts on both systems: only the name of the system and the keys differ.
 const forMac = v => (typeof v === 'string' ? v.replaceAll('Windows', 'macOS').replaceAll('F11', '⌃⌘F').replaceAll('ვიდეობარათ', 'ვიდეოპროცესორ').replaceAll('graphics card', 'graphics processor').replaceAll('Graphics card', 'Graphics processor') : Array.isArray(v) ? v.map(forMac) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, forMac(x)])) : v);
 export let MAC = false;
-export function setPlatform(p) { MAC = p === 'darwin'; if (MAC) for (const l of Object.keys(TABLE)) { const t = TABLE[l] = forMac(TABLE[l]); t.help[2].find(x => x[0] === 'move')[2] = t.moveMac; Object.assign(t.parts, t.mac.parts); t.bits = t.mac.bits; Object.assign(t.kv, t.mac.kv); } }
+// Until the computer describes itself (src/main/macs.js): the Mac this was first drawn for.
+export const SAMPLE = { known: true, form: 'air', desk: false, name: 'MacBook Air', size: 15, title: 'MACBOOK AIR 15″', chip: 'M3', fast: 4, calm: 4, slow: [true, true, true, true, false, false, false, false], sorts: ['FAST', 'EFFICIENT'], gpu: 10, npu: 16, ram: 16, fans: 0, battery: true, magsafe: true, notch: true, finishes: ['starlight', 'midnight', 'silver', 'space'], finish: 'starlight' };
+export function setPlatform(p, mac = SAMPLE) {
+  MAC = p === 'darwin';
+  if (MAC) for (const l of Object.keys(TABLE)) {
+    const t = TABLE[l] = forMac(TABLE[l]), w = t.mac.words;
+    t.help[2].find(x => x[0] === 'move')[2] = t.moveMac;
+    const words = { chip: mac.chip, fast: mac.fast, calm: mac.calm, gpu: mac.gpu ?? '', npu: mac.npu, cool: mac.fans ? w.fan : w.still, thrift: mac.battery ? w.lasts : w.cool };
+    const fill = v => (typeof v === 'string' ? v.replace(/\{(\w+)\}/g, (_, k) => words[k]).replace(/ {2,}/g, ' ') : typeof v === 'function' ? (...a) => fill(v(...a)) : v), all = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v.map(fill)]));
+    Object.assign(t.parts, all({ ...t.mac.parts, ...(mac.desk ? { cable: t.mac.desk.cable } : {}) }));
+    const bits = { ...t.mac.bits, ...(mac.battery ? {} : t.mac.desk.bits) }, gone = [];
+    if (mac.sorts[1] !== 'EFFICIENT') bits.calm = t.mac.second;
+    if (!mac.calm) gone.push('calm');
+    if (!mac.magsafe || !mac.battery) gone.push('magsafe', 'line-dc');
+    if (!mac.battery) gone.push('battery', 'line-charge', 'line-usbdc');
+    if (mac.fans > 0) bits.fan = t.mac.fan;
+    if (mac.fans > 1) bits.fan2 = t.mac.fan;
+    for (const id of gone) delete bits[id];
+    t.bits = all(bits);
+    if (mac.form === 'mini' || mac.form === 'studio') t.energy.rest = t.mac.desk.rest; // their screen has its own socket
+    Object.assign(t.kv, t.mac.kv);
+  }
+}
 export function setLang(l) { LANG = l; T = TABLE[l]; document.documentElement.lang = l; }
