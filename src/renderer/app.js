@@ -1,3 +1,4 @@
+import { Frames } from './frames.js';
 import { Gestures } from './gestures.js';
 import { Hud } from './hud.js';
 import { MAC, T, setLang, setPlatform } from './i18n.js';
@@ -13,7 +14,7 @@ async function main() {
   setPlatform(init.state.platform, init.state.mac);
   setLang(init.state.lang);
   await Promise.all(['400', '500', '600'].flatMap(w => [document.fonts.load(`${w} 20px FiraGO`, 'ა'), document.fonts.load(`${w} 20px FiraGO`, 'a1')]));
-  let state = init.state, selected = null, spot = null, last = null, eco = false;
+  let frames = null, state = init.state, selected = null, spot = null, last = null, eco = false;
   const relief = new Relief();
   const calm = () => stage.setChill(state.chill || eco);
   const world = $('world'), stage = new Stage($('scene'), world, init.state.mac);
@@ -50,14 +51,17 @@ async function main() {
   pulse.on('state', st => { state = st; stage.setMode(st.mode); dressMac(st); calm(); hud.setState(st); });
   pulse.on('notice', text => hud.notice(text));
   pulse.on('stress', st => hud.setStress(st));
-  pulse.on('snapshot', s => {
-    if (window.pulseDebug.patch) s = window.pulseDebug.patch(s);
+  const show = (s, news = s.story) => {
     last = s;
     dress(s.apps);
     stage.set(s, [T.load, T.screen(s.cpu.total)]);
-    hud.set(s);
+    hud.set(news === s.story ? s : { ...s, story: news });
     eco = relief.tick(s.gpu?.util ?? 0, performance.now(), stage.gpuStress.active);
     calm();
+  };
+  pulse.on('snapshot', s => {
+    if (window.pulseDebug.patch) s = window.pulseDebug.patch(s);
+    if (!frames?.keep(s)) show(s);
   });
 
   // ---- pointer: a drag moves the camera, a click without a drag chooses any part, micro-chip, satellite, or app
@@ -134,7 +138,6 @@ async function main() {
   // ---- frames
   let prev = performance.now(), slow = 0, meter = { n: 0, at: prev, cost: 0 };
   const loop = now => {
-    requestAnimationFrame(loop);
     const cap = eco || state.chill ? 30 : 60, dt = now - prev;
     if (dt < 800 / cap) return;
     prev = now;
@@ -153,7 +156,9 @@ async function main() {
     }
   };
   window.pulseDebug = { stage, hud, pulse, patch: null };
-  requestAnimationFrame(loop);
+  // back in sight: the charts get what they missed, the scene only the present
+  frames = new Frames(document, loop, { back: list => { prev = performance.now(); meter = { n: 0, at: prev, cost: 0 }; hud.catchUp(list.slice(0, -1)); show({ ...list.at(-1), story: [] }, list.flatMap(s => s.story)); } });
+  window.pulseDebug.frames = frames;
 }
 
 main().catch(e => { console.error(e.stack); $('h-title').textContent = T.failed; $('h-text').textContent = e.message; });

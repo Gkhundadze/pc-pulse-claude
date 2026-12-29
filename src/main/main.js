@@ -7,6 +7,7 @@ const { Collector } = require('./collector');
 const { Geo } = require('./geo');
 const { Model } = require('./model');
 const { Narrator } = require('./narrator');
+const { Chill } = require('./chill');
 const { describe, FINISHES, lidName } = require('./macs');
 const { MacWindow } = require('./macWindow');
 const { StressRunner } = require('./stress');
@@ -28,6 +29,7 @@ else app.whenReady().then(start);
 let win, mac, tray, settings, collector, model, narrator, geo, stress, closing = false;
 let which = null, account = ''; // the description of this Mac, and the first name of the account: it goes only onto the drawn lid
 let told;
+let chill = new Chill();
 const asked = new Promise(r => { told = r; });
 const icons = new Map(); // exe path -> data URL, or null while loading
 
@@ -60,7 +62,7 @@ function macState() {
 }
 function state() {
   return {
-    platform: process.platform, lang: settings.lang, ...(MAC ? macState() : {}), mode: MODES.includes(settings.mode) ? settings.mode : 'road', chill: settings.chill === true, trace: settings.trace !== false, seenHelp: settings.seenHelp === HELP_VERSION, exact: collector.exactState, fullscreen: win?.isFullScreen() ?? true,
+    platform: process.platform, lang: settings.lang, ...(MAC ? macState() : {}), mode: MODES.includes(settings.mode) ? settings.mode : 'road', chill: chill.on, chillAuto: chill.auto, trace: settings.trace !== false, seenHelp: settings.seenHelp === HELP_VERSION, exact: collector.exactState, fullscreen: win?.isFullScreen() ?? true,
     autostart: app.getLoginItemSettings().openAtLogin, displays: screen.getAllDisplays().length,
   };
 }
@@ -85,7 +87,7 @@ function nextDisplay() {
 const actions = {
   exact: () => (collector.exactState === 'on' ? collector.stopExact() : collector.startExact()),
   display: nextDisplay,
-  chill: () => save({ chill: !settings.chill }),
+  chill: () => { const keep = chill.toggle(); if (keep === null) pushState(); else save({ chill: keep }); },
   ...Object.fromEntries(MODES.map(m => [`mode:${m}`, () => save({ mode: m })])),
   ...Object.fromEntries(FINISHES.map(f => [`finish:${f}`, () => save({ finish: f })])), // the colour of the Mac
   lidName: v => save({ lidName: lidName(v) || null }), // an empty one brings back the name of the account
@@ -122,7 +124,7 @@ function buildMenu() {
     ] },
     { label: m.view, submenu: [
       ...MODES.map(x => ({ label: t.modes[x], type: 'radio', checked: state().mode === x, click: actions[`mode:${x}`] })), { type: 'separator' },
-      { label: t.chill, type: 'checkbox', checked: settings.chill === true, click: actions.chill },
+      { label: t.chill, type: 'checkbox', checked: state().chill, click: actions.chill },
       { label: m.finish, visible: state().mac.finishes.length > 1, submenu: state().mac.finishes.map(f => ({ label: m.finishes[f], type: 'radio', checked: state().finish === f, click: actions[`finish:${f}`] })) },
       { label: m.lidShown, type: 'checkbox', checked: settings.lidShown !== false, click: actions.lidShown },
       { label: m.lang, click: actions.lang }, { type: 'separator' },
@@ -145,7 +147,7 @@ function buildTray() {
     { label: t.screen, submenu: screen.getAllDisplays().map((d, i) => ({ label: `${i + 1}: ${d.size.width}×${d.size.height}${d.id === screen.getPrimaryDisplay().id ? ` (${t.main})` : ''}`, type: 'radio', checked: d.id === cur, click: () => { save({ displayId: d.id }); place(); } })) },
     ...(MAC ? [] : [{ label: t.exact, type: 'checkbox', checked: collector.exactState === 'on', enabled: collector.exactState !== 'starting', click: actions.exact }]),
     { label: t.anim, submenu: MODES.map(m => ({ label: t.modes[m], type: 'radio', checked: state().mode === m, click: actions[`mode:${m}`] })) },
-    { label: t.chill, type: 'checkbox', checked: settings.chill === true, click: actions.chill },
+    { label: t.chill, type: 'checkbox', checked: state().chill, click: actions.chill },
     { label: t.trace, type: 'checkbox', checked: settings.trace !== false, click: () => { save({ trace: settings.trace === false }); model.paths.enabled = settings.trace; } },
     { label: t.boot, type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, enabled: app.isPackaged, click: i => { app.setLoginItemSettings({ openAtLogin: i.checked }); pushState(); } },
     { type: 'separator' },
@@ -170,6 +172,7 @@ function onMessage(m) {
   }
   model.ingest(m);
   if (m.type !== 'tick') return;
+  if (MAC && chill.plug(m.battery)) pushState();
   const s = model.snapshot(m);
   if (which && s.energy?.source === 'magsafe' && !which.magsafe) s.energy.source = which.battery ? 'usb1' : 'mains';
   if (which) s.fans = m.fans ?? null;
@@ -185,6 +188,7 @@ function onMessage(m) {
 
 function start() {
   settings = loadSettings();
+  chill = new Chill(settings.chill === true);
   geo = new Geo(path.join(nativeDir, 'geo'));
   const names = new Resolver({ timeout: 1500, tries: 2 }); // routers carry their city in their names
   model = new Model({ geo, selfPid: process.pid, mac: MAC, ask: ip => collector.requestTrace(ip), resolve: ip => names.reverse(ip) });
