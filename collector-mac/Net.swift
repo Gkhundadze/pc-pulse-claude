@@ -6,14 +6,14 @@ import SystemConfiguration
 enum Traffic {
     struct Row { let pid: Int32, udp: Bool, ip: String, port: Int; var n: [UInt64] } // n: bytes in, bytes out, packets in, packets out
     private static let lock = NSLock()
-    private static var child: Process?, keep: Pipe?, stopped = false
+    private static var child: pid_t = 0, stopped = false
     private static var last: [String: Row] = [:], at = 0.0, conns: [Row] = [], fresh = 0.0
 
     static func start() {
         Thread.detachNewThread {
             while true {
                 do { try watch() } catch { Out.error("nettop", error.localizedDescription) }
-                lock.lock(); conns = []; last = [:]; let end = stopped; lock.unlock()
+                lock.lock(); conns = []; last = [:]; at = 0; let end = stopped; lock.unlock()
                 if end { return }
                 Thread.sleep(forTimeInterval: 3)
             }
@@ -23,7 +23,7 @@ enum Traffic {
     static func stop() {
         lock.lock(); defer { lock.unlock() }
         stopped = true
-        child?.terminate()
+        if child > 0 { kill(child, SIGTERM) }
     }
 
     // Connections that are open now, and every program that holds a UDP one.
@@ -34,21 +34,40 @@ enum Traffic {
     }
 
     private static func watch() throws {
-        let p = Process(), out = Pipe(), input = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
-        p.arguments = ["-L", "0", "-s", "1", "-x", "-n", "-J", "state,bytes_in,bytes_out,packets_in,packets_out"]
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        p.standardInput = input // must stay open: with a closed input nettop runs in circles and takes a whole core
-        lock.lock()
-        if stopped { lock.unlock(); return }
-        do { try p.run() } catch { lock.unlock(); throw error }
-        child = p; keep = input
-        lock.unlock()
+        // Into a pipe nettop writes only when 16 KB have come together, with few connections that is once in four seconds.
+        // Into a terminal it writes at once, so it gets one of its own. When this program ends, even by force, the terminal
+        // closes and macOS ends nettop too.
+        var master: Int32 = -1, slave: Int32 = -1, raw = termios(), input: [Int32] = [-1, -1]
+        cfmakeraw(&raw)
+        func check(_ code: Int32) throws { if code != 0 { throw NSError(domain: NSPOSIXErrorDomain, code: Int(code)) } }
+        try check(openpty(&master, &slave, nil, &raw, nil) == 0 ? 0 : errno)
+        defer { close(master) }
+        let piped = pipe(&input) == 0 ? 0 : errno // must stay open: with a closed input nettop runs in circles and takes a whole core
+        if piped != 0 { close(slave) }
+        try check(piped)
+        defer { close(input[0]); close(input[1]) }
 
+        var files: posix_spawn_file_actions_t?, attr: posix_spawnattr_t?, pid: pid_t = 0
+        posix_spawn_file_actions_init(&files); posix_spawnattr_init(&attr)
+        defer { posix_spawn_file_actions_destroy(&files); posix_spawnattr_destroy(&attr) }
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
+        posix_spawn_file_actions_adddup2(&files, input[0], 0)
+        posix_spawn_file_actions_adddup2(&files, slave, 1)
+        posix_spawn_file_actions_addopen(&files, 2, "/dev/null", O_WRONLY, 0)
+        let args = [Bundle.main.executablePath ?? CommandLine.arguments[0], "--nettop"]
+        var argv: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
+        defer { argv.forEach { free($0) } }
+        lock.lock()
+        if stopped { lock.unlock(); close(slave); return }
+        let code = posix_spawn(&pid, args[0], &files, &attr, &argv, environ)
+        child = code == 0 ? pid : 0
+        lock.unlock()
+        close(slave) // nettop has its own by now, and when it ends the reading below ends too
+        try check(code)
         var buffer = Data(), block: [Substring] = [], text = ""
-        while case let d = out.fileHandleForReading.availableData, !d.isEmpty {
-            buffer.append(d)
+        var chunk = [UInt8](repeating: 0, count: 65536)
+        while case let n = read(master, &chunk, chunk.count), n > 0 {
+            buffer.append(contentsOf: chunk[0..<n])
             guard let end = buffer.lastIndex(of: 10) else { continue }
             text = String(decoding: buffer[buffer.startIndex...end], as: UTF8.self)
             buffer = Data(buffer[buffer.index(after: end)...])
@@ -58,7 +77,21 @@ enum Traffic {
             }
             // The last look is complete when nothing follows for a moment, but the next heading comes in a second anyway.
         }
-        p.waitUntilExit()
+        lock.lock(); child = 0; lock.unlock()
+        kill(pid, SIGTERM)
+        var status: Int32 = 0
+        waitpid(pid, &status, 0)
+    }
+
+    // Runs in the new process and becomes nettop. Only the owner of a terminal is told when it closes.
+    static func become() -> Never {
+        for s in [SIGTERM, SIGPIPE, SIGHUP] { signal(s, SIG_DFL) } // what the collector ignores, nettop would ignore too
+        setsid()
+        _ = ioctl(1, UInt(TIOCSCTTY), 0)
+        let args = ["/usr/bin/nettop", "-L", "0", "-s", "1", "-x", "-n", "-J", "state,bytes_in,bytes_out,packets_in,packets_out"]
+        var argv: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
+        execv(args[0], &argv)
+        exit(1)
     }
 
     private static func take(_ block: [Substring]) {
@@ -83,7 +116,7 @@ enum Traffic {
         }
         let t = upTime()
         lock.lock()
-        let old = last, dt = t - at, first = old.isEmpty
+        let old = last, dt = t - at, first = at == 0
         last = now; at = t; fresh = t; conns = Array(now.values)
         lock.unlock()
         if first || dt < 0.2 { return }

@@ -2,6 +2,8 @@ import AppKit
 
 // pulse-collector                      -> JSON lines on stdout, commands on stdin (the same as collector/ on Windows)
 // pulse-collector --disk-test <file>   -> speed of the disk for the stress test
+// pulse-collector --nettop             -> becomes nettop, only for the collector itself
+if CommandLine.arguments.dropFirst().first == "--nettop" { Traffic.become() }
 signal(SIGPIPE, SIG_IGN)
 setvbuf(stdout, nil, _IOLBF, 0)
 let args = CommandLine.arguments
