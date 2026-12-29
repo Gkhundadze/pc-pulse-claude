@@ -132,8 +132,10 @@ test('stress: the disk is written and read at two separate speeds, and no file i
   if (process.platform === 'darwin') console.log('collector', await run(path.join(__dirname, '..', 'build', 'pulse-collector')));
 });
 
-test('collector on this Mac speaks the language of the app', { skip: process.platform !== 'darwin' }, async () => {
-  const child = spawn(path.join(__dirname, '..', 'build', 'pulse-collector'), [], { stdio: ['pipe', 'pipe', 'ignore'] }), m = new Model({ geo, selfPid: 1e9, mac: true });
+test('collector on this Mac speaks the language of the app', { skip: process.platform !== 'darwin' }, async t => {
+  const started = [], end = c => { started.push(c); return c; };
+  t.after(() => started.forEach(c => c.kill('SIGKILL'))); // also when a check in the middle fails
+  const child = end(spawn(path.join(__dirname, '..', 'build', 'pulse-collector'), [], { stdio: ['pipe', 'pipe', 'ignore'] })), m = new Model({ geo, selfPid: 1e9, mac: true });
   let text = '', last;
   child.stdout.setEncoding('utf8').on('data', d => { text += d; });
   await new Promise(f => setTimeout(f, 5000));
@@ -148,6 +150,8 @@ test('collector on this Mac speaks the language of the app', { skip: process.pla
   assert.ok(last.procs.some(p => p[7] > 0) && last.power.cpu > 0, 'watts');
   assert.equal(typeof s.power.dram, 'number');
   assert.ok(s.energy.system > 0.5 && Math.abs(s.energy.system - s.energy.rest - s.energy.apps.reduce((v, a) => v + a.watts, 0)) < 1e-6, 'energy adds up');
+  const finder = +execFileSync('pgrep', ['-x', 'Finder'], { encoding: 'utf8' }).split('\n')[0];
+  assert.ok(last.open.includes(finder), 'it tells which programs are open');
   if (last.battery) assert.ok(typeof s.ports.magsafe === 'boolean' && s.ports.usbc.length >= 2, 'sockets');
   const sum = last.procs.reduce((v, p) => v + p[1], 0);
   assert.ok(Math.abs(sum - last.cpu.total) < 8, `${sum} ${last.cpu.total}`);
@@ -155,7 +159,7 @@ test('collector on this Mac speaks the language of the app', { skip: process.pla
 
   // Ended by force it leaves nothing behind either: a forgotten nettop takes more than a whole core.
   const mine = p => execFileSync('ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf8' }).split('\n').map(l => l.trim().split(/\s+/)).filter(([a, b, c]) => (b === String(p) || a === String(p)) && c?.endsWith('nettop')).map(x => +x[0]);
-  const rough = spawn(path.join(__dirname, '..', 'build', 'pulse-collector'), [], { stdio: ['pipe', 'ignore', 'ignore'] });
+  const rough = end(spawn(path.join(__dirname, '..', 'build', 'pulse-collector'), [], { stdio: ['pipe', 'ignore', 'ignore'] }));
   await new Promise(f => setTimeout(f, 1500));
   const [net] = mine(rough.pid);
   assert.ok(net, 'nettop runs');
@@ -351,4 +355,13 @@ test('Mac: a closed program that really works in the background stays and says s
   assert.equal(run([22], 0, 1).back, false); // opened: an ordinary figure
   const old = model().snapshot(tick({ procs })); // a collector that does not tell what is open
   assert.ok(old.apps.some(a => a.id === 'com.apple.mail') && old.apps.every(a => !a.back));
+});
+
+test('Mac: a second copy of this app is this app, not a figure called Electron', () => {
+  const m = model();
+  m.ingest({ type: 'procinfo', items: [{ pid: 910, ppid: 1, name: 'Electron', path: '/x/Electron.app/Contents/MacOS/Electron', app: 'com.github.Electron', appPath: '/x/Electron.app', desc: 'Electron', system: false },
+    { pid: 920, ppid: 1, name: 'Electron', path: '/other/Electron.app/Contents/MacOS/Electron', app: 'com.github.Electron', appPath: '/other/Electron.app', desc: 'Electron', system: false }] });
+  const s = m.snapshot(tick({ open: [900, 910, 920], procs: [...procs, [910, 1, 100, 0, 0, 0, 0, 0], [920, 1, 100, 0, 0, 0, 0, 0]] }));
+  assert.equal(s.groups.get('self').pids.length, 5);
+  assert.deepEqual(s.groups.get('com.github.electron').pids, [920]); // somebody else's program made with the same tool stays itself
 });

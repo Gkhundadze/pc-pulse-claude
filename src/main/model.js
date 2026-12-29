@@ -79,6 +79,8 @@ class Model {
   // On a Mac the collector already knows which program a process works for.
   macGroupOf(pid, p) {
     for (let q = p, id = pid, i = 0; q && i < 6; id = q.ppid, q = this.info.get(id), i++) if (id === this.selfPid || q.for === this.selfPid) return { id: 'self', def: SELF_GROUP };
+    const mine = this.info.get(this.selfPid)?.appPath;
+    if (mine && p.appPath === mine) return { id: 'self', def: SELF_GROUP }; // another copy of this app, one that a test started for example
     const base = p.name.toLowerCase(), own = !p.system && !(p.appPath && p.path?.startsWith(`${p.appPath}/`)) && APPS[ALIAS[base] ?? base];
     if (own) return { id: ALIAS[base] ?? base, def: own }; // a known tool stays itself, whichever window it was started from
     if (p.app || p.appPath) {
