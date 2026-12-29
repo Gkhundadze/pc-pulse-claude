@@ -9,6 +9,7 @@ import { Fireworks, FlowField, LANE, Pipes } from './flow.js';
 import { Globe, GLOBE_POS, GLOBE_R, isSatelliteOrg } from './globe.js';
 import { GpuStress } from '../stressGpu.js';
 import { BEHIND, Disc, Mirror } from './ground.js';
+import { Glide } from '../glide.js';
 import { BITS, Laptop, LINES, NIC, PARTS } from './laptop.js';
 import { D, Pcb, SPOTS, W, Y } from './pcb.js';
 import { CARD } from './lines.js';
@@ -22,6 +23,7 @@ const lg = (v, base, span) => Math.min(1, Math.log10(1 + v / base) / span);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0), DARK = new THREE.Color(0, 0, 0);
 const HOME = { pos: V(0, 8.6, 23.2), at: V(0, 2.0, -1.2) };
+const HELD = { turn: [0, 3], slide: [2] }; // states of the camera controls: mouse and one finger, right button
 const PAD = V(0.15, 0.34, 1.6);
 const PLACE = Object.fromEntries([...Object.entries(PARTS), ['pad', PAD]].map(([id, p]) => [id, { p: id === 'net' ? CARD.at : p, r: 0 }]));
 const PART_TINT = { cpu: RGB.cpu, ram: RGB.ram, gpu: RGB.gpu, disk: RGB.read, net: RGB.down };
@@ -56,9 +58,19 @@ export class Stage {
 
     // drag to look around, right button to slide, wheel to come closer
     const c = this.controls = new OrbitControls(this.camera, surface);
-    Object.assign(c, { enableDamping: true, dampingFactor: 0.07, rotateSpeed: 0.55, panSpeed: 0.8, zoomSpeed: 0.9, zoomToCursor: true, minDistance: 0.9, maxDistance: 80, maxPolarAngle: 1.66, autoRotateSpeed: 0.55 });
+    Object.assign(c, { enableDamping: false, rotateSpeed: 0.55, panSpeed: 1, zoomSpeed: 0.9, zoomToCursor: true, minDistance: 0.9, maxDistance: 80, maxPolarAngle: 1.66, autoRotateSpeed: 0.55 });
     c.target.copy(HOME.at);
-    c.addEventListener('start', () => { this.flight = null; this.free = true; });
+    c.addEventListener('start', () => { this.flight = null; this.free = true; this.glide.stop(); });
+    // The scene goes exactly with the hand and stops with it; only a release in the middle of a movement runs on for a moment.
+    this.glide = new Glide();
+    let at = null;
+    surface.addEventListener('pointerdown', e => { if (e.isPrimary) at = [e.clientX, e.clientY]; });
+    surface.addEventListener('pointermove', e => {
+      if (!at || !e.isPrimary) return;
+      if (HELD.turn.includes(c.state) || HELD.slide.includes(c.state)) this.glide.move(e.clientX - at[0], e.clientY - at[1], performance.now());
+      at = [e.clientX, e.clientY];
+    });
+    c.addEventListener('end', () => { if (!at || c.state === -1) return; at = null; this.gliding = HELD.slide.includes(c.state); this.glide.release(performance.now()); });
     this.fly(HOME.pos, HOME.at, 2.8);
 
     const pm = new THREE.PMREMGenerator(r);
@@ -305,15 +317,8 @@ export class Stage {
     this.routes.meta(r);
   }
 
-  syncControlsClean() {
-    const c = this.controls, was = c.enableDamping;
-    c.enableDamping = false;
-    c.update();
-    c.enableDamping = was;
-  }
-
   // ------------------------------------------------------------------ camera
-  fly(pos, at, dur = 1.25) { this.flight = { t: 0, dur, p0: this.camera.position.clone(), a0: this.controls.target.clone(), p1: pos.clone(), a1: at.clone() }; }
+  fly(pos, at, dur = 1.25) { this.glide.stop(); this.flight = { t: 0, dur, p0: this.camera.position.clone(), a0: this.controls.target.clone(), p1: pos.clone(), a1: at.clone() }; }
   home() { this.globe.hold = false; this.free = false; this.sway = 0; this.fly(HOME.pos.clone().multiplyScalar(Math.max(1, 1.72 / this.camera.aspect)), HOME.at); }
 
   // Fly up to a thing; after that, dragging circles around it.
@@ -371,12 +376,17 @@ export class Stage {
     this.fly(pos, at, 1.8);
   }
 
-  // Two fingers on a trackpad: the scene follows them as it follows a drag.
-  swipe(dx, dy, slide) {
+  // The scene goes with a hand that moved by this many pixels.
+  carry(dx, dy, slide) {
     const c = this.controls, k = 2 * Math.PI * c.rotateSpeed / this.h;
-    c.dispatchEvent({ type: 'start' });
-    if (slide) c._pan(-dx * c.panSpeed, -dy * c.panSpeed);
-    else { c._rotateLeft(-dx * k); c._rotateUp(-dy * k); }
+    if (slide) c._pan(dx, dy);
+    else { c._rotateLeft(dx * k); c._rotateUp(dy * k); }
+  }
+  // Two fingers on a trackpad. A slide by fingers is a little slower than one by the mouse, which holds on to a point of the scene.
+  swipe(dx, dy, slide) {
+    this.controls.dispatchEvent({ type: 'start' });
+    const k = slide ? -0.8 : -1;
+    this.carry(dx * k, dy * k, slide);
   }
 
   steer(dt) {
@@ -385,7 +395,7 @@ export class Stage {
       const k = n => (this.keys.has(n) ? 1 : 0), speed = dt * Math.max(2.5, cam.position.distanceTo(c.target) * 0.7);
       const f = this.side.copy(c.target).sub(cam.position).setY(0).normalize(), r = this.tmp.copy(f).cross(UP);
       const move = V(0, 0, 0).addScaledVector(f, k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown')).addScaledVector(r, k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft')).addScaledVector(UP, k('KeyE') - k('KeyQ'));
-      if (move.lengthSq()) { move.multiplyScalar(speed); cam.position.add(move); c.target.add(move); this.flight = null; this.free = true; this.syncControlsClean(); }
+      if (move.lengthSq()) { move.multiplyScalar(speed); cam.position.add(move); c.target.add(move); this.flight = null; this.free = true; c.update(); }
     }
     if (this.flight) {
       const f = this.flight;
@@ -396,7 +406,7 @@ export class Stage {
       c.target.clampLength(0, 45);
       if (cam.position.y < 0.25) cam.position.y = 0.25;
       cam.lookAt(c.target);
-      if (f.t === 1) { this.flight = null; this.syncControlsClean(); }
+      if (f.t === 1) { this.flight = null; c.update(); }
       cam.updateMatrixWorld();
       return;
     }
@@ -405,6 +415,8 @@ export class Stage {
       this.sway = was + dt;
       cam.position.sub(c.target).applyAxisAngle(UP, angle(this.sway) - angle(was)).add(c.target);
     }
+    const on = this.glide.step(dt);
+    if (on) this.carry(on[0], on[1], this.gliding);
     c.target.clampLength(0, 45);
     c.update(dt);
     if (cam.position.y < 0.25) cam.position.y = 0.25; // never below the floor

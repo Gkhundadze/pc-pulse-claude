@@ -109,7 +109,7 @@ async function main() {
       e.preventDefault();
       e.stopImmediatePropagation();
       hud.tip();
-      stage.swipe(e.deltaX, e.deltaY, want === 'slide');
+      if (gestures.share) stage.swipe(e.deltaX * gestures.share, e.deltaY * gestures.share, want === 'slide');
     }, { capture: true, passive: false });
   }
   world.addEventListener('contextmenu', e => e.preventDefault());
