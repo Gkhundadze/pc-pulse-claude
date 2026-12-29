@@ -18,6 +18,6 @@ enum Mics {
     }
     private static func read<T: BinaryInteger>(_ o: AudioObjectID, _ s: AudioObjectPropertySelector, _ zero: T) -> T? {
         var a = address(s), v = zero, n = UInt32(MemoryLayout<T>.size)
-        return AudioObjectGetPropertyData(o, &a, 0, nil, &n, &v) == noErr ? v : nil
+        return withUnsafeMutablePointer(to: &v) { AudioObjectGetPropertyData(o, &a, 0, nil, &n, $0) } == noErr ? v : nil
     }
 }
