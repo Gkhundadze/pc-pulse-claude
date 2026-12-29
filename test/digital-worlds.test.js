@@ -4,8 +4,10 @@ import { PhysicsWorld } from '../src/game/engine/Physics.js';
 import { QuestManager } from '../src/game/engine/QuestManager.js';
 import { CpuSim, PIPELINE_ORDER } from '../src/game/sim/CpuSim.js';
 import { GATEWAY_IP, NetworkSim, SANCTUM_IP } from '../src/game/sim/NetworkSim.js';
+import { RamSim } from '../src/game/sim/RamSim.js';
 import { CPU_ARTIFACTS, CPU_MISSIONS, CPU_NPCS, CPU_UI_TEXT } from '../src/game/worlds/cpu-citadel/cpuMissions.js';
 import { ARTIFACTS, MISSIONS, NPCS, UI_TEXT } from '../src/game/worlds/network-sector/missions.js';
+import { RAM_ARTIFACTS, RAM_MISSIONS, RAM_NPCS, RAM_UI_TEXT } from '../src/game/worlds/ram-canyon/ramMissions.js';
 
 test('NetworkSim enforces LAN IP conflict, H5007NL Surge Isolation, Gateway, DNS, TTL loops, and TCP Handshake', () => {
   const sim = new NetworkSim();
@@ -199,4 +201,88 @@ test('District 02 CpuSim enforces 7-Phase VRM, P/E Core Scheduling, 98C Thermal 
   cpuPhys.setSpawn(-52.2, 0.05, 14, -Math.PI * 0.5);
   for (let i = 0; i < 80; i++) cpuPhys.step(0.03, { moveX: -1, moveZ: 0 });
   assert.ok(cpuPhys.player.y >= 3.55, `expected LGA staircase climb to y=3.60, got y=${cpuPhys.player.y}`);
+});
+
+test('District 03 RamSim enforces Dual-Channel DIMM Latch, Heap Pointer Allocation, Mark & Sweep GC, and DDR5-6400 XMP', () => {
+  const ram = new RamSim();
+  const rq = new QuestManager(RAM_MISSIONS, RAM_ARTIFACTS);
+  assert.equal(RAM_MISSIONS.length, 4);
+  assert.equal(RAM_ARTIFACTS.length, 5);
+
+  // 1. Initial state: 64-bit Single-Channel, NULL/corrupt pointers, 96% RAM Memory Leak OOM
+  let d = ram.diagnose();
+  assert.equal(d.dualChannelOk, false);
+  assert.equal(d.busBits, 64);
+  assert.equal(d.usedPct, 96);
+
+  // Lock DIMM A2/B2 Dual-Channel Latch
+  d = ram.toggleDimmLatch(true);
+  assert.equal(d.dualChannelOk, true);
+  assert.equal(d.busBits, 128);
+  assert.equal(d.bridges.heap_ramp, true);
+
+  // 2. Pointer Allocator detects NULL, Corrupt Sector, Collision, and Buffer Overflow (256MB < 512MB)
+  assert.equal(d.allocReason, 'null_pointer');
+  ram.assignPointer('world', '0x1A00');
+  d = ram.assignPointer('audio', '0x4D00');
+  assert.equal(d.allocReason, 'corrupt_sector'); // textures still on 0x2B00
+
+  d = ram.assignPointer('textures', '0x1A00');
+  assert.equal(d.allocReason, 'address_collision');
+
+  ram.assignPointer('world', '0x4D00'); // 256MB too small for 512MB world!
+  ram.assignPointer('textures', '0x3C00');
+  d = ram.assignPointer('audio', '0x5E00');
+  assert.equal(d.allocReason, 'block_too_small');
+
+  ram.assignPointer('world', '0x1A00');
+  d = ram.assignPointer('audio', '0x4D00');
+  assert.equal(d.allocOk, true);
+  assert.equal(d.bridges.gc_bridge, true);
+
+  // 3. Mark & Sweep Garbage Collector protects active root-referenced objects and frees 0-Ref Memory Leaks
+  ram.toggleMarkGc('app_core'); // active refs = 4!
+  ram.toggleMarkGc('leak_events');
+  d = ram.runGarbageCollector();
+  assert.equal(d.gcLastError, 'active_ref_protected');
+  assert.equal(d.gcOk, false);
+
+  ram.toggleMarkGc('app_core'); // unmark live object
+  ram.toggleMarkGc('leak_textures');
+  ram.toggleMarkGc('leak_dom');
+  d = ram.runGarbageCollector();
+  assert.equal(d.gcOk, true);
+  assert.equal(d.usedPct, 23);
+  assert.equal(d.bridges.swap_bridge, true);
+
+  // 4. Enable DDR5-6400 XMP, 64ms Auto-Refresh, and 8 GB NVMe Swap
+  ram.setXmp(true);
+  ram.setAutoRefresh(true);
+  d = ram.setSwapGb(8);
+  assert.equal(d.mts, 6400);
+  assert.equal(d.bandwidthGBs, 102.4);
+  assert.equal(d.ramRestored, true);
+
+  rq.evaluate(d);
+  assert.equal(rq.allCompleted(), true);
+
+  // Bilingual parity + capstone rank + Heap Terrace 6-step staircase climb check
+  const shape = (v, at = '') => (typeof v === 'object' && v !== null
+    ? Object.entries(v).flatMap(([k, x]) => shape(x, `${at}.${k}`))
+    : [`${at}:${typeof v}`]);
+  assert.deepEqual(shape(RAM_UI_TEXT.en), shape(RAM_UI_TEXT.ka));
+  assert.ok(RAM_NPCS.memoria.summary.ka && RAM_NPCS.memoria.summary.en);
+  assert.equal(QuestManager.rankForXp(3100, 'en').title, 'Legend of Digital Worlds');
+
+  const ramPhys = new PhysicsWorld();
+  ramPhys.addBoxDeck({ id: 'pcb_ram', x: -129, y: 0, z: 10, w: 66, d: 52 });
+  ramPhys.addBoxDeck({ id: 'heap', x: -136, y: 3.4, z: 12, w: 22, d: 22, thickness: 3.4 });
+  for (let i = 0; i < 6; i++) {
+    const sy = (i + 1) * 0.49;
+    const sx = -117.5 - i * 1.40;
+    ramPhys.addBoxDeck({ id: `st_ram_${i}`, x: sx, y: sy, z: 12, w: 1.75, d: 4.2, thickness: sy });
+  }
+  ramPhys.setSpawn(-115.4, 0.05, 12, -Math.PI * 0.5);
+  for (let i = 0; i < 80; i++) ramPhys.step(0.03, { moveX: -1, moveZ: 0 });
+  assert.ok(ramPhys.player.y >= 3.35, `expected Heap Terrace staircase climb to y=3.40, got y=${ramPhys.player.y}`);
 });

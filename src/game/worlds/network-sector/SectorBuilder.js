@@ -149,16 +149,16 @@ export class SectorBuilder {
           gl_FragColor = vec4(pcb, 1.);
         }`,
     });
-    // Far-West DDR5 Continent (-164..-108) & South GPU Continent (-96..+32, z: +37..+98) — zero overlap with playable slabs!
-    const farWestContinent = new THREE.Mesh(new THREE.BoxGeometry(58, 2.2, 110), megaBoardMat);
-    farWestContinent.position.set(-138, -1.25, 28);
-    const southContinent = new THREE.Mesh(new THREE.BoxGeometry(128, 2.2, 60), megaBoardMat);
-    southContinent.position.set(-32, -1.25, 68);
+    // Far-West Storage/Security Horizon (-220..-168) & South GPU Continent (-156..+32, z: +54..+98) — zero overlap with playable slabs!
+    const farWestContinent = new THREE.Mesh(new THREE.BoxGeometry(52, 2.2, 92), megaBoardMat);
+    farWestContinent.position.set(-196, -1.25, 16);
+    const southContinent = new THREE.Mesh(new THREE.BoxGeometry(188, 2.2, 44), megaBoardMat);
+    southContinent.position.set(-62, -1.25, 76);
     horizon.add(farWestContinent, southContinent);
 
     const darkSilicon = new THREE.MeshStandardMaterial({ color: 0x101c2a, roughness: 0.45, metalness: 0.65 });
     const copperMat = new THREE.MeshStandardMaterial({ color: 0xd4743b, roughness: 0.28, metalness: 0.88, emissive: 0x3d1604 });
-    const ramRgbMat = new THREE.MeshBasicMaterial({ color: 0x4be8ff });
+    const shieldMat = new THREE.MeshBasicMaterial({ color: 0x58eec6 });
     const gpuGlowMat = new THREE.MeshBasicMaterial({ color: 0xa584ff });
 
     // 1. Colossal Copper Heatpipe Viaducts arching across the sky from District 02 Cooler Deck to District 04 GPU Reactor!
@@ -173,14 +173,12 @@ export class SectorBuilder {
       horizon.add(pipe);
     }
 
-    // 2. District 03 Horizon Teaser — DDR5 RAM Monolith Canyon (-120, 0, +16): Twin Skyscraper Memory Sticks!
-    for (const rx of [-118, -129]) {
-      const stick = new THREE.Mesh(new RoundedBoxGeometry(3.4, 24, 54, 2, 0.3), darkSilicon);
-      stick.position.set(rx, 12, 16);
-      const rgbTop = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.6, 53), ramRgbMat);
-      rgbTop.position.set(rx, 24.4, 16);
-      horizon.add(stick, rgbTop);
-    }
+    // 2. Far-West Horizon Teaser — Cybersecurity & NVMe Citadel (-192, 0, +14)
+    const secTower = new THREE.Mesh(new RoundedBoxGeometry(16, 20, 16, 3, 0.4), darkSilicon);
+    secTower.position.set(-192, 10, 14);
+    const secRing = new THREE.Mesh(new THREE.TorusGeometry(10.5, 0.32, 10, 36).rotateX(Math.PI / 2), shieldMat);
+    secRing.position.set(-192, 18.5, 14);
+    horizon.add(secTower, secRing);
 
     // 3. District 04 Horizon Teaser — GPU Shader Reactor (+12, 0, +68): Giant Cooling Shroud + Spinning Violet Turbine!
     const gpuShroud = new THREE.Mesh(new RoundedBoxGeometry(28, 8.5, 22, 3, 0.5), darkSilicon);

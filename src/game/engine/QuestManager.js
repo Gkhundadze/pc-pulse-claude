@@ -8,6 +8,7 @@ const RANKS = [
   { minXp: 600, ka: 'ციფრული კოსმოსის მაგისტრი', en: 'Digital Cosmos Master' },
   { minXp: 1450, ka: 'სილიკონის ბირთვების ინჟინერი', en: 'Silicon Core Engineer' },
   { minXp: 2150, ka: 'დედადაფის უზენაესი არქიტექტორი', en: 'Supreme Motherboard Architect' },
+  { minXp: 2950, ka: 'ციფრული სამყაროების ლეგენდა', en: 'Legend of Digital Worlds' },
 ];
 
 export class QuestManager {

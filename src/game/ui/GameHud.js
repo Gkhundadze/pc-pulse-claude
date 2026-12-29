@@ -3,36 +3,42 @@ import { CAMERA_MODES } from '../engine/CameraRig.js';
 import { QuestManager } from '../engine/QuestManager.js';
 import { PIPELINE_ORDER } from '../sim/CpuSim.js';
 import { GATEWAY_IP, ORIGIN_IP, SANCTUM_DOMAIN, SANCTUM_IP } from '../sim/NetworkSim.js';
+import { HEAP_OBJECTS, MEM_BLOCKS } from '../sim/RamSim.js';
 import { CPU_ARTIFACTS, CPU_MISSIONS, CPU_NPCS, CPU_UI_TEXT } from '../worlds/cpu-citadel/cpuMissions.js';
 import { CPU_STATIONS } from '../worlds/cpu-citadel/CpuDistrictBuilder.js';
 import { ARTIFACTS, MISSIONS, NPCS, UI_TEXT } from '../worlds/network-sector/missions.js';
 import { STATIONS } from '../worlds/network-sector/SectorBuilder.js';
+import { RAM_STATIONS } from '../worlds/ram-canyon/RamDistrictBuilder.js';
+import { RAM_ARTIFACTS, RAM_MISSIONS, RAM_NPCS, RAM_UI_TEXT } from '../worlds/ram-canyon/ramMissions.js';
 
 const $ = id => document.getElementById(id);
 const ALL_ARTIFACTS = [
   ...ARTIFACTS.map(a => ({ ...a, district: 'nic' })),
   ...CPU_ARTIFACTS.map(a => ({ ...a, district: 'cpu' })),
+  ...RAM_ARTIFACTS.map(a => ({ ...a, district: 'ram' })),
 ];
 
 export class GameHud {
-  constructor({ cameraRig, networkSim, cpuSim, questMgr, cpuQuestMgr, audio, callbacks }) {
+  constructor({ cameraRig, networkSim, cpuSim, ramSim, questMgr, cpuQuestMgr, ramQuestMgr, audio, callbacks }) {
     this.cameraRig = cameraRig;
     this.networkSim = networkSim;
     this.cpuSim = cpuSim;
+    this.ramSim = ramSim;
     this.questMgr = questMgr;
     this.cpuQuestMgr = cpuQuestMgr;
+    this.ramQuestMgr = ramQuestMgr;
     this.audio = audio;
     this.cb = callbacks;
 
     this.lang = 'ka';
     this.muted = false;
     this.livePulse = false;
-    this.activeDistrict = 'nic'; // 'nic' (District 01) | 'cpu' (District 02)
-    this.briefingNpcId = null;   // null = closed, or 'aria' | 'hop' | 'echo' | 'kronos' | 'overview'
+    this.activeDistrict = 'nic'; // 'nic' (District 01) | 'cpu' (District 02) | 'ram' (District 03)
+    this.briefingNpcId = null;   // null = closed, or 'aria' | 'hop' | 'echo' | 'kronos' | 'memoria' | 'overview'
     this.activeConsole = null;
     this.selectedPipeIdx = null;
     this.codexOpen = false;
-    this.victoryDistrict = null; // null = closed, or 'nic' | 'cpu'
+    this.victoryDistrict = null; // null = closed, or 'nic' | 'cpu' | 'ram'
     this.stationMarkers = new Map();
 
     this.buildStationMarkers();
@@ -41,18 +47,29 @@ export class GameHud {
 
   get T() { return UI_TEXT[this.lang] ?? UI_TEXT.ka; }
   get CT() { return CPU_UI_TEXT[this.lang] ?? CPU_UI_TEXT.ka; }
+  get RT() { return RAM_UI_TEXT[this.lang] ?? RAM_UI_TEXT.ka; }
   get victoryOpen() { return !!this.victoryDistrict; }
 
+  districtBundle(dist = this.activeDistrict) {
+    if (dist === 'ram') return { id: 'ram', q: this.ramQuestMgr, missions: RAM_MISSIONS, DT: this.RT, defaultNpc: 'memoria' };
+    if (dist === 'cpu') return { id: 'cpu', q: this.cpuQuestMgr, missions: CPU_MISSIONS, DT: this.CT, defaultNpc: 'kronos' };
+    return { id: 'nic', q: this.questMgr, missions: MISSIONS, DT: this.T, defaultNpc: 'overview' };
+  }
+
   totalXp() {
-    return this.questMgr.xp + (this.cpuQuestMgr?.xp ?? 0);
+    return this.questMgr.xp + (this.cpuQuestMgr?.xp ?? 0) + (this.ramQuestMgr?.xp ?? 0);
   }
 
   collectedArtifactCount() {
-    return this.questMgr.collectedArtifacts.size + (this.cpuQuestMgr?.collectedArtifacts.size ?? 0);
+    return this.questMgr.collectedArtifacts.size
+      + (this.cpuQuestMgr?.collectedArtifacts.size ?? 0)
+      + (this.ramQuestMgr?.collectedArtifacts.size ?? 0);
   }
 
   hasArtifact(id) {
-    return this.questMgr.collectedArtifacts.has(id) || !!this.cpuQuestMgr?.collectedArtifacts.has(id);
+    return this.questMgr.collectedArtifacts.has(id)
+      || !!this.cpuQuestMgr?.collectedArtifacts.has(id)
+      || !!this.ramQuestMgr?.collectedArtifacts.has(id);
   }
 
   isModalOpen() {
@@ -60,7 +77,7 @@ export class GameHud {
   }
 
   setDistrict(district) {
-    const next = district === 'cpu' ? 'cpu' : 'nic';
+    const next = district === 'ram' ? 'ram' : district === 'cpu' ? 'cpu' : 'nic';
     if (next !== this.activeDistrict) {
       this.activeDistrict = next;
       this.renderChrome();
@@ -87,7 +104,12 @@ export class GameHud {
     const box = $('world-markers');
     box.replaceChildren();
     this.stationMarkers.clear();
-    for (const [district, list] of [['nic', Object.values(STATIONS)], ['cpu', Object.values(CPU_STATIONS)]]) {
+    const groups = [
+      ['nic', Object.values(STATIONS)],
+      ['cpu', Object.values(CPU_STATIONS)],
+      ['ram', Object.values(RAM_STATIONS)],
+    ];
+    for (const [district, list] of groups) {
       for (const st of list) {
         const el = h('div', { class: 'st-marker gone', style: `--st:${st.color}` }, h('b', {}, st.title));
         box.append(el);
@@ -99,10 +121,8 @@ export class GameHud {
   renderChrome() {
     const T = this.T;
     const CT = this.CT;
-    const isCpu = this.activeDistrict === 'cpu';
-    const activeQ = isCpu ? this.cpuQuestMgr : this.questMgr;
-    const activeMissions = isCpu ? CPU_MISSIONS : MISSIONS;
-    const DT = isCpu ? CT : T;
+    const RT = this.RT;
+    const { q: activeQ, missions: activeMissions, DT, defaultNpc } = this.districtBundle();
 
     const rk = QuestManager.rankForXp(this.totalXp(), this.lang);
     const curM = activeQ.currentMission();
@@ -119,7 +139,7 @@ export class GameHud {
           h('h2', {}, DT.allDoneTitle),
           h('p', {}, DT.allDoneSub),
         )
-      : h('button', { class: 'mission-card', onclick: () => this.openBriefing(isCpu ? 'kronos' : 'overview') },
+      : h('button', { class: 'mission-card', onclick: () => this.openBriefing(defaultNpc) },
           h('div', { class: 'mc-tag' }, icon('compass'), ' ', T.missionTag, ` (${activeQ.completedMissions.size + 1}/${activeMissions.length})`),
           h('h2', {}, curM.title[this.lang]),
           h('p', {}, curM.objective[this.lang]),
@@ -147,13 +167,17 @@ export class GameHud {
 
     const distGroup = h('div', { class: 'dist-group', role: 'group' },
       h('button', {
-        class: `bar-pill${!isCpu ? ' on' : ''}`,
+        class: `bar-pill${this.activeDistrict === 'nic' ? ' on' : ''}`,
         onclick: () => { this.audio.playJump(); this.cb.switchDistrict?.('nic'); },
       }, this.questMgr.allCompleted() ? `✓ ${CT.dist1Pill}` : CT.dist1Pill),
       h('button', {
-        class: `bar-pill${isCpu ? ' on' : ''}`,
+        class: `bar-pill${this.activeDistrict === 'cpu' ? ' on' : ''}`,
         onclick: () => { this.audio.playJump(); this.cb.switchDistrict?.('cpu'); },
       }, this.cpuQuestMgr.allCompleted() ? `✓ ${CT.dist2Pill}` : CT.dist2Pill),
+      h('button', {
+        class: `bar-pill${this.activeDistrict === 'ram' ? ' on' : ''}`,
+        onclick: () => { this.audio.playJump(); this.cb.switchDistrict?.('ram'); },
+      }, this.ramQuestMgr.allCompleted() ? `✓ ${RT.dist3Pill}` : RT.dist3Pill),
     );
 
     const camGroup = h('div', { class: 'cam-group', role: 'group' },
@@ -261,7 +285,7 @@ export class GameHud {
   // ------------------------------------------------------------------ Single-Screen Unified Mission & NPC Briefing Modal!
   toggleBriefing() {
     if (this.briefingNpcId) { this.closeModals(); return; }
-    this.openBriefing(this.activeDistrict === 'cpu' ? 'kronos' : 'overview');
+    this.openBriefing(this.districtBundle().defaultNpc);
   }
 
   openBriefing(npcIdOrOverview = 'overview') {
@@ -275,6 +299,7 @@ export class GameHud {
     this.briefingNpcId = npcIdOrOverview;
     if (NPCS[npcIdOrOverview]) this.questMgr.recordNpcTalk(npcIdOrOverview);
     if (CPU_NPCS[npcIdOrOverview]) this.cpuQuestMgr.recordNpcTalk(npcIdOrOverview);
+    if (RAM_NPCS[npcIdOrOverview]) this.ramQuestMgr.recordNpcTalk(npcIdOrOverview);
     this.audio.playClick();
     this.renderChrome();
     this.renderBriefing();
@@ -285,11 +310,15 @@ export class GameHud {
     if (!this.briefingNpcId) { wrap.hidden = true; return; }
     wrap.hidden = false;
 
-    const isCpu = !!CPU_NPCS[this.briefingNpcId] || (this.briefingNpcId === 'overview' && this.activeDistrict === 'cpu');
-    const npc = isCpu ? (CPU_NPCS[this.briefingNpcId] ?? CPU_NPCS.kronos) : (NPCS[this.briefingNpcId] ?? NPCS.aria);
-    const activeQ = isCpu ? this.cpuQuestMgr : this.questMgr;
-    const missionsList = isCpu ? CPU_MISSIONS : MISSIONS;
-    const DT = isCpu ? this.CT : this.T;
+    const isRam = !!RAM_NPCS[this.briefingNpcId] || (this.briefingNpcId === 'overview' && this.activeDistrict === 'ram');
+    const isCpu = !isRam && (!!CPU_NPCS[this.briefingNpcId] || (this.briefingNpcId === 'overview' && this.activeDistrict === 'cpu'));
+    const distKey = isRam ? 'ram' : isCpu ? 'cpu' : 'nic';
+    const { q: activeQ, missions: missionsList, DT } = this.districtBundle(distKey);
+    const npc = isRam
+      ? (RAM_NPCS[this.briefingNpcId] ?? RAM_NPCS.memoria)
+      : isCpu
+        ? (CPU_NPCS[this.briefingNpcId] ?? CPU_NPCS.kronos)
+        : (NPCS[this.briefingNpcId] ?? NPCS.aria);
     const curM = activeQ.currentMission();
 
     const missionRows = missionsList.map(m => {
@@ -337,7 +366,7 @@ export class GameHud {
     wrap.onclick = () => this.closeModals();
   }
 
-  // ------------------------------------------------------------------ Hologram Puzzle Consoles (District 01 + District 02)
+  // ------------------------------------------------------------------ Hologram Puzzle Consoles (Districts 01, 02 & 03)
   openConsole(kind) {
     this.briefingNpcId = null;
     $('briefing-modal').hidden = true;
@@ -360,9 +389,10 @@ export class GameHud {
 
     const P = this.T.puzzles;
     const CP = this.CT.puzzles;
+    const RP = this.RT.puzzles;
     const s = this.networkSim.state;
     const diag = this.networkSim.diagnose();
-    const isCpuConsole = kind.startsWith('cpu_');
+    const isWideConsole = kind.startsWith('cpu_') || kind.startsWith('ram_');
 
     let title = '', desc = '', content = null;
 
@@ -647,9 +677,153 @@ export class GameHud {
         ),
         h('div', { class: `pz-status ${cd.pipelineOk ? 'ok' : 'warn'}` }, cd.pipelineOk ? CP.cacheOk : CP.cacheWarn),
       );
+    } else if (kind === 'ram_alloc') {
+      title = RP.allocTitle;
+      desc = RP.allocDesc;
+      const rs = this.ramSim.state;
+      const rd = this.ramSim.diagnose();
+
+      const ownersByAddr = {};
+      for (const [stKey, addr] of Object.entries(rs.pointers)) {
+        ownersByAddr[addr] = ownersByAddr[addr] ? `${ownersByAddr[addr]} + ${stKey}` : stKey.toUpperCase();
+      }
+
+      const heapMapGrid = h('div', { class: 'heap-map' },
+        ...MEM_BLOCKS.map(blk => {
+          const isBad = blk.kind !== 'free';
+          const owner = ownersByAddr[blk.addr];
+          return h('div', { class: `heap-blk${isBad ? ' bad' : owner ? ' used' : ''}` },
+            h('code', {}, RP.blockLabels[blk.addr] ?? blk.addr),
+            h('small', {}, owner ? `↳ PTR: ${owner}` : (isBad ? '—' : 'Available')),
+          );
+        }),
+      );
+
+      const streamRows = Object.entries(RP.streams).map(([stKey, [stName, stHint]]) => h('div', { class: 'sched-row' },
+        h('div', { class: 'sched-meta' }, h('b', {}, stName), h('small', {}, stHint)),
+        h('div', { class: 'core-chips' },
+          ...MEM_BLOCKS.map(blk => h('button', {
+            class: `core-chip ${blk.kind === 'free' ? 'e' : 'p'}${rs.pointers[stKey] === blk.addr ? ' on' : ''}`,
+            onclick: () => {
+              this.cb.mutateRam(() => this.ramSim.assignPointer(stKey, blk.addr));
+              this.renderConsole();
+            },
+          }, blk.addr)),
+        ),
+      ));
+
+      const statusMsg = rd.allocOk
+        ? RP.allocOk
+        : rd.allocReason === 'dimm_unlatched'
+          ? this.RT.latchShockToast
+          : rd.allocReason === 'null_pointer'
+            ? RP.allocErrNull
+            : rd.allocReason === 'corrupt_sector'
+              ? RP.allocErrCorrupt
+              : rd.allocReason === 'address_collision'
+                ? RP.allocErrCollision
+                : RP.allocErrSmall;
+
+      content = h('div', { class: 'pz-body' },
+        heapMapGrid,
+        ...streamRows,
+        h('div', { class: `pz-status ${rd.allocOk ? 'ok' : 'bad'}` }, statusMsg),
+      );
+    } else if (kind === 'ram_gc') {
+      title = RP.gcTitle;
+      desc = RP.gcDesc;
+      const rs = this.ramSim.state;
+      const rd = this.ramSim.diagnose();
+      const sweptSet = new Set(rs.sweptLeaks);
+      const markedSet = new Set(rs.markedGc);
+
+      const usageBox = h('div', { class: `ram-usage-box${rd.oomRisk ? ' oom' : ''}` },
+        h('div', { class: 'ram-usage-top' },
+          h('span', {}, `DDR5 HEAP USAGE: ${rd.usedGb} / ${rd.totalGb} GB (${rd.usedPct}%)`),
+          h('span', {}, rd.oomRisk ? '⚠ OUT-OF-MEMORY RISK' : '✓ CLEAN HEAP'),
+        ),
+        h('div', { class: 'ram-usage-bar' }, h('i', { style: `width:${rd.usedPct}%` })),
+      );
+
+      const objCards = HEAP_OBJECTS.map(obj => {
+        const isSwept = sweptSet.has(obj.id);
+        const isMarked = markedSet.has(obj.id);
+        return h('button', {
+          class: `gc-card${obj.leak ? ' leak' : ''}${isMarked ? ' marked' : ''}${isSwept ? ' swept' : ''}`,
+          disabled: isSwept,
+          onclick: () => {
+            if (isSwept) return;
+            this.cb.mutateRam(() => this.ramSim.toggleMarkGc(obj.id));
+            this.renderConsole();
+          },
+        },
+        h('div', { class: 'gc-card-top' },
+          h('b', {}, `${isSwept ? '✓ ' : isMarked ? '☑ ' : '☐ '}${RP.gcObjects[obj.id]}`),
+          h('code', {}, `${obj.gb} GB`),
+        ),
+        h('small', {}, isSwept ? 'FREED (0 GB)' : RP.gcRefBadge(obj.refs)));
+      });
+
+      const gcStatus = rd.gcOk
+        ? RP.gcOk
+        : rd.gcLastError === 'active_ref_protected'
+          ? RP.gcErrActive
+          : rd.gcLastError === 'nothing_marked'
+            ? RP.gcErrNone
+            : RP.gcWarnRemain(rd.remainingLeaks);
+
+      content = h('div', { class: 'pz-body' },
+        usageBox,
+        h('div', { class: 'gc-grid' }, ...objCards),
+        !rd.gcOk ? h('button', {
+          class: 'reactor-toggle on',
+          onclick: () => {
+            this.cb.mutateRam(() => this.ramSim.runGarbageCollector());
+            this.renderConsole();
+          },
+        }, RP.gcSweepBtn) : '',
+        h('div', { class: `pz-status ${rd.gcOk ? 'ok' : rd.gcLastError === 'active_ref_protected' ? 'bad' : 'warn'}` }, gcStatus),
+      );
+    } else if (kind === 'ram_xmp') {
+      title = RP.xmpTitle;
+      desc = RP.xmpDesc;
+      const rs = this.ramSim.state;
+      const rd = this.ramSim.diagnose();
+
+      content = h('div', { class: 'pz-body' },
+        h('button', {
+          class: `reactor-toggle${rs.xmpEnabled ? ' on' : ''}`,
+          onclick: () => {
+            this.cb.mutateRam(() => this.ramSim.setXmp(!rs.xmpEnabled));
+            this.renderConsole();
+          },
+        }, rs.xmpEnabled ? RP.xmpToggleOn : RP.xmpToggleOff),
+        h('button', {
+          class: `reactor-toggle${rs.autoRefresh ? ' on' : ''}`,
+          onclick: () => {
+            this.cb.mutateRam(() => this.ramSim.setAutoRefresh(!rs.autoRefresh));
+            this.renderConsole();
+          },
+        }, rs.autoRefresh ? RP.refreshToggleOn : RP.refreshToggleOff),
+        h('label', { class: 'pz-lbl' }, RP.swapLabel),
+        h('div', { class: 'pz-stack' },
+          ...[0, 4, 8].map(gb => h('button', {
+            class: `pz-row-btn${rs.swapGb === gb ? ' on' : ''}`,
+            onclick: () => {
+              this.cb.mutateRam(() => this.ramSim.setSwapGb(gb));
+              this.renderConsole();
+            },
+          }, RP.swapChoices[gb])),
+        ),
+        h('div', { class: 'trace-box' },
+          h('small', {}, 'DDR5 MEMORY CONTROLLER TELEMETRY:'),
+          h('code', {}, `${rd.mts} MT/s  ·  ${rd.bandwidthGBs} GB/s  ·  ${rd.busBits}-Bit Bus  ·  Swap: ${rd.swapGb} GB`),
+        ),
+        h('div', { class: `pz-status ${rd.ramRestored ? 'ok' : 'warn'}` }, rd.ramRestored ? RP.xmpOk : RP.xmpWarn),
+      );
     }
 
-    const card = h('div', { class: `console-card${isCpuConsole ? ' cpu-wide' : ''}`, onclick: e => e.stopPropagation() },
+    const card = h('div', { class: `console-card${isWideConsole ? ' cpu-wide' : ''}`, onclick: e => e.stopPropagation() },
       h('header', { class: 'modal-head' },
         h('h2', {}, title),
         h('button', { class: 'bar-icon', onclick: () => this.closeModals() }, icon('close')),
@@ -664,7 +838,7 @@ export class GameHud {
     wrap.onclick = () => this.closeModals();
   }
 
-  // ------------------------------------------------------------------ Explorer Codex Modal (All 11 Artifacts Across Districts!)
+  // ------------------------------------------------------------------ Explorer Codex Modal (All 16 Artifacts Across Districts!)
   toggleCodex() {
     if (this.codexOpen) { this.closeModals(); return; }
     this.briefingNpcId = null;
@@ -685,12 +859,12 @@ export class GameHud {
 
     const cards = ALL_ARTIFACTS.map(art => {
       const unlocked = this.hasArtifact(art.id);
-      const isCpu = art.district === 'cpu';
+      const distBadge = art.district === 'ram' ? '03·RAM' : art.district === 'cpu' ? '02·CPU' : '01·NIC';
       return h('div', { class: `codex-card${unlocked ? ' unlocked' : ' locked'}` },
         h('div', { class: 'cx-top' },
           h('span', { class: 'cx-gem' }, unlocked ? '◆' : '◇'),
           h('b', {}, unlocked ? art.title[this.lang] : '???'),
-          h('span', { class: `cx-dist${isCpu ? ' cpu' : ''}` }, isCpu ? '02·CPU' : '01·NIC'),
+          h('span', { class: `cx-dist ${art.district}` }, distBadge),
           h('small', {}, `+${art.xp} XP`),
         ),
         h('p', {}, unlocked ? art.body[this.lang] : this.T.codexLocked),
@@ -722,7 +896,7 @@ export class GameHud {
     this.codexOpen = false;
     $('codex-modal').hidden = true;
 
-    this.victoryDistrict = district === 'cpu' ? 'cpu' : 'nic';
+    this.victoryDistrict = district === 'ram' ? 'ram' : district === 'cpu' ? 'cpu' : 'nic';
     this.renderChrome();
     this.renderVictory();
   }
@@ -732,16 +906,21 @@ export class GameHud {
     if (!this.victoryDistrict) { wrap.hidden = true; return; }
     wrap.hidden = false;
 
-    const isCpu = this.victoryDistrict === 'cpu';
+    const dKey = this.victoryDistrict;
     const baseV = this.T.victory;
-    const V = isCpu ? { ...baseV, ...this.CT.victory } : baseV;
-    const activeQ = isCpu ? this.cpuQuestMgr : this.questMgr;
-    const activeMissions = isCpu ? CPU_MISSIONS : MISSIONS;
+    const { q: activeQ, missions: activeMissions, DT } = this.districtBundle(dKey);
+    const V = dKey === 'nic' ? baseV : { ...baseV, ...DT.victory };
 
     const rk = QuestManager.rankForXp(this.totalXp(), this.lang);
     const artGot = this.collectedArtifactCount();
     const artTotal = ALL_ARTIFACTS.length;
     const fullArts = artGot >= artTotal;
+
+    const nextCta = dKey === 'nic'
+      ? h('button', { class: 'btn-primary', onclick: () => { this.closeModals(); this.cb.switchDistrict?.('cpu'); } }, this.CT.enterCpuBtn)
+      : dKey === 'cpu'
+        ? h('button', { class: 'btn-primary', onclick: () => { this.closeModals(); this.cb.switchDistrict?.('ram'); } }, this.RT.enterRamBtn)
+        : '';
 
     const modal = h('div', { class: 'console-card victory-card', onclick: e => e.stopPropagation() },
       h('div', { class: 'vic-hero' },
@@ -766,11 +945,8 @@ export class GameHud {
       ),
       h('div', { class: 'vic-teaser' }, '⚡ ', V.nextDistrictTeaser),
       h('div', { class: 'vic-actions' },
-        !isCpu ? h('button', {
-          class: 'btn-primary',
-          onclick: () => { this.closeModals(); this.cb.switchDistrict?.('cpu'); },
-        }, this.CT.enterCpuBtn) : '',
-        h('button', { class: isCpu ? 'btn-primary' : 'btn-secondary', onclick: () => this.closeModals() }, baseV.btnRoam),
+        nextCta,
+        h('button', { class: dKey === 'ram' ? 'btn-primary' : 'btn-secondary', onclick: () => this.closeModals() }, baseV.btnRoam),
         h('button', { class: 'btn-secondary', onclick: () => { this.closeModals(); this.cb.resetGame(); } }, baseV.btnReplay),
         h('button', { class: 'btn-secondary danger-btn', onclick: () => this.cb.action('quit') }, baseV.btnQuit),
       ),

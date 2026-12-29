@@ -408,6 +408,48 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
   background: rgba(75, 232, 255, 0.14); border: 1px solid rgba(75, 232, 255, 0.35); color: var(--cyan);
 }
 .cx-dist.cpu { background: rgba(255, 209, 102, 0.15); border-color: rgba(255, 209, 102, 0.42); color: var(--gold); }
+.cx-dist.ram { background: rgba(88, 238, 198, 0.15); border-color: rgba(88, 238, 198, 0.42); color: var(--mint); }
+
+/* ---- District 03 DDR5 RAM Architecture Consoles ---- */
+.heap-map {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem;
+}
+@media (max-width: 700px) { .heap-map { grid-template-columns: 1fr 1fr; } }
+.heap-blk {
+  padding: .48rem .6rem; border-radius: 10px;
+  background: rgba(13, 28, 44, 0.85); border: 1px solid rgba(82, 165, 210, 0.3);
+  display: flex; flex-direction: column; gap: .15rem;
+}
+.heap-blk.bad { border-color: rgba(255, 86, 108, 0.65); background: rgba(62, 16, 26, 0.72); }
+.heap-blk.used { border-color: var(--mint); background: rgba(20, 62, 56, 0.68); }
+.heap-blk code { font-size: .82rem; font-weight: 700; color: var(--cyan); }
+.heap-blk.bad code { color: #ff8e9e; }
+.heap-blk small { font-size: .73rem; color: var(--ink-2); }
+
+.ram-usage-box {
+  padding: .7rem .95rem; border-radius: 13px;
+  background: rgba(12, 27, 42, 0.88); border: 1.5px solid var(--mint);
+}
+.ram-usage-box.oom { background: rgba(68, 18, 28, 0.82); border-color: var(--danger); }
+.ram-usage-top { display: flex; justify-content: space-between; font-size: .88rem; font-weight: 600; margin-bottom: .4rem; }
+.ram-usage-bar { height: .62rem; border-radius: 99px; background: rgba(5, 11, 20, 0.9); overflow: hidden; }
+.ram-usage-bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--cyan), var(--mint)); transition: width .28s ease; }
+.ram-usage-box.oom .ram-usage-bar > i { background: linear-gradient(90deg, #ff9248, #ff3b5c); }
+
+.gc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .48rem; }
+@media (max-width: 720px) { .gc-grid { grid-template-columns: 1fr; } }
+.gc-card {
+  padding: .58rem .75rem; border-radius: 11px; text-align: left;
+  background: rgba(16, 33, 50, 0.82); border: 1.5px solid rgba(90, 155, 198, 0.28);
+  display: flex; flex-direction: column; gap: .22rem; cursor: pointer;
+}
+.gc-card.leak { border-color: rgba(255, 91, 110, 0.45); }
+.gc-card.marked { border-color: var(--gold); background: rgba(88, 62, 16, 0.65); }
+.gc-card.swept { opacity: .45; border-style: dashed; border-color: var(--mint); cursor: default; }
+.gc-card-top { display: flex; justify-content: space-between; align-items: center; gap: .4rem; }
+.gc-card-top b { font-size: .84rem; color: var(--ink); }
+.gc-card-top code { font-size: .78rem; color: var(--gold); font-weight: 700; }
+.gc-card small { font-size: .75rem; color: var(--ink-2); }
 
 /* ---- Full-Screen Chapter Complete / Victory Modal ---- */
 .console-card.victory-card {
