@@ -110,7 +110,7 @@ enum Traffic {
                 continue
             }
             let udp = first.hasPrefix("udp")
-            guard pid > 0, udp || f[state] == "Established" || f[state] == "SynSent", let (ip, port) = address(first[arrow.upperBound...], six: first.dropFirst(3).hasPrefix("6")) else { continue }
+            guard pid > 0, udp || f[state] == "Established" || f[state] == "SynSent", let (ip, port) = address(first[arrow.upperBound...], six: first.dropFirst(3).hasPrefix("6")) ?? (udp ? nameless(first[..<arrow.lowerBound], first[arrow.upperBound...]) : nil) else { continue }
             let n = cols.map { UInt64(f[$0]) ?? 0 }
             now["\(pid) \(first)"] = Row(pid: pid, udp: udp, ip: ip, port: port, n: n)
         }
@@ -133,6 +133,13 @@ enum Traffic {
             "[\(r.pid),\"\(r.udp ? "UDP" : "TCP")\",\(str(r.ip)),\(r.port),\(r.n.map { String(Int64((Double($0) / dt).rounded())) }.joined(separator: ","))]"
         }
         Out.emit("{\"type\":\"exact\",\"dt\":\(num(dt)),\"net\":[\(rows.joined(separator: ","))],\"disk\":null}") // the disk is already exact in every tick
+    }
+
+    // A call may go through a socket that never says who is at the other end, WhatsApp does it so: "udp6 *.64388<->*.*".
+    // Its bytes still belong to the program. The address is a star then, and the port is the one on this side.
+    private static func nameless(_ here: Substring, _ there: Substring) -> (String, Int)? {
+        guard there.hasPrefix("*"), let cut = here.lastIndex(where: { $0 == "." || $0 == ":" }), let port = Int(here[here.index(after: cut)...]), port > 0 else { return nil }
+        return ("*", port)
     }
 
     // "142.250.1.1:443" or "2a00:1450::1.443"; stars, this computer itself and broadcasts are left out

@@ -65,7 +65,8 @@ class Narrator {
       if (a.fg && this.fg !== a.id) { if (this.fg !== null) ev('fg', 25, 4, 'input', l => (l === 'ka' ? 'ახლა ამას იყენებ: კომპიუტერი ჯერ მას ემსახურება.' : 'You are using this now, so it is served first.')); this.fg = a.id; }
       if (a.down > 60 * KB) ev('down', 40, a.down > MB ? 7 : 4, 'down', l => (l === 'ka' ? (h ? 'იწერს' : 'იწერს ინტერნეტიდან') : 'Downloading') + from(l));
       if (a.up > 40 * KB) ev('up', 40, a.up > MB ? 7 : 4, 'up', l => (l === 'ka' ? (h ? 'აგზავნის' : 'აგზავნის ინტერნეტში') : 'Sending') + from(l));
-      if (a.live > 3 * KB) ev('live', 120, 6, 'live', l => (l === 'ka' ? 'ცოცხალი კავშირია: ხმა, ვიდეოზარი ან ონლაინ თამაში.' : 'A live connection: voice, a video call or an online game.'));
+      if (a.call) ev('call', 240, 9, 'live', l => (l === 'ka' ? 'ცოცხალი ზარი მიმდინარეობს.' : 'A live call is going on.'));
+      else if (a.live > 3 * KB) ev('live', 120, 6, 'live', l => (l === 'ka' ? 'ცოცხალი კავშირია: ხმა, ვიდეოზარი ან ონლაინ თამაში.' : 'A live connection: voice, a video call or an online game.'));
       if (a.cpu > 4) ev('cpu', 60, a.cpu > 15 ? 6 : 3, 'cpu', l => (a.id === 'searchindexer'
         ? (l === 'ka' ? 'ფაილების სიას აახლებს. ეს ნორმალურია და თავისით დასრულდება.' : 'Updating its list of files. This is normal and will finish on its own.')
         : l === 'ka' ? `ითვლის: პროცესორის ${Math.round(a.cpu)}% მას მიაქვს.` : `Computing: it takes ${Math.round(a.cpu)}% of the processor.`));

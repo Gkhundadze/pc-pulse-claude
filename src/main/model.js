@@ -10,6 +10,8 @@ const SLOTS = 9;          // programs drawn as spheres at the same time
 const HOSTS = 6;          // servers of one program that get a line on the map
 const MIN_STAY = 10;      // ticks a sphere stays before it can be replaced
 const KB = 1024, MB = KB * KB;
+const CALL = 1 * KB, TALKS = 300, HANGS = 3; // bytes per second that start a call and that keep it, seconds of silence that end it
+const CHATTER = new Set([53, 67, 68, 123, 137, 138, 443, 1900, 3702, 5353]); // local ports of devices looking for each other, not of calls
 const WORKS = 4, RESTS = 15; // seconds of real work after which a closed program is shown again, and of rest after which it goes
 
 // Turns raw collector ticks (hundreds of processes) into the handful of things a person can follow.
@@ -25,6 +27,7 @@ class Model {
     this.services = new Map();  // pid -> [display names]
     this.dns = new Map();
     this.groups = new Map();    // group id -> long-lived state
+    this.calls = new Map();     // group id -> seconds without voice, for the programs in a call
     this.stands = new Map();    // group id -> is the program open, and if not, does it work in the background (only on a Mac)
     this.slots = Array(SLOTS).fill(null);
     this.baseline = new Map();  // pid -> usual I/O operations/s while the network is quiet
@@ -137,7 +140,7 @@ class Model {
     const get = pid => {
       const { id, def } = whose(pid);
       let x = g.get(id);
-      if (!x) g.set(id, x = { id, name: def.title, about: def.what, title: def.title[this.lang], what: def.what[this.lang], kindId: def.kind, pids: [], cpu: 0, ram: 0, gpu: 0, watts: 0, read: 0, write: 0, down: 0, up: 0, live: 0, ramDelta: 0, fg: false, back: !!of && !!this.stands.get(id)?.back, hosts: new Map() });
+      if (!x) g.set(id, x = { id, name: def.title, about: def.what, title: def.title[this.lang], what: def.what[this.lang], kindId: def.kind, pids: [], cpu: 0, ram: 0, gpu: 0, watts: 0, read: 0, write: 0, down: 0, up: 0, live: 0, ramDelta: 0, fg: false, call: false, back: !!of && !!this.stands.get(id)?.back, hosts: new Map() });
       pidGroup.set(pid, x);
       return x;
     };
@@ -173,6 +176,7 @@ class Model {
     const home = this.home = this.provider();
     home.org = home.name;
     const conns = this.network(t, exact, pidGroup);
+    this.talk(t, g, pidGroup);
     const energy = this.energy?.add(t, [...g.values()]) ?? null;
     const apps = this.choose([...g.values()]);
     return {
@@ -180,6 +184,19 @@ class Model {
       apps, stars, conns, processCount: t.procs.length, groupCount: g.size, groups: g, left,
       ...this.ways(apps), provider: home, top: top(g),
     };
+  }
+
+  // A call: a program listens to the microphone and at the same time sends and receives live data. Who mutes himself is still in the call,
+  // so it lasts as long as the data goes on. The microphone alone is a recording, and live data alone may be a game.
+  talk(t, g, pidGroup) {
+    const mic = new Set((t.mic ?? []).map(pid => pidGroup.get(pid)?.id));
+    for (const id of this.calls.keys()) if (!g.has(id)) this.calls.delete(id);
+    for (const x of g.values()) {
+      if (x.id === 'windows' || x.id === 'self' || x.kindId === 'game') continue;
+      if (this.calls.has(x.id)) { const quiet = x.live > TALKS ? 0 : this.calls.get(x.id) + t.dt; if (quiet < HANGS) this.calls.set(x.id, quiet); else this.calls.delete(x.id); }
+      else if (mic.has(x.id) && x.live > CALL) this.calls.set(x.id, 0);
+      x.call = this.calls.has(x.id);
+    }
   }
 
   network(t, exact, pidGroup) {
@@ -205,8 +222,9 @@ class Model {
         const x = pidGroup.get(pid);
         if (x) {
           x.down += down; x.up += up;
-          if (proto === 'UDP' && port !== 443 && port !== 80 && port !== 53 && !this.geo.lookup(ip).local) x.live += down + up; // calls and games
+          if (proto === 'UDP' && port !== 443 && port !== 80 && port !== 53 && (ip === '*' ? !CHATTER.has(port) : !this.geo.lookup(ip).local)) x.live += down + up; // calls and games
         }
+        if (ip === '*') continue; // counted, but there is no server to show
         push(pid, ip, port, proto, down, up, pi, po);
         seen.add(`${pid}|${ip}|${port}`);
       }

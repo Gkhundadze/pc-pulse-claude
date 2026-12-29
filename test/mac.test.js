@@ -365,3 +365,35 @@ test('Mac: a second copy of this app is this app, not a figure called Electron',
   assert.equal(s.groups.get('self').pids.length, 5);
   assert.deepEqual(s.groups.get('com.github.electron').pids, [920]); // somebody else's program made with the same tool stays itself
 });
+
+test('Mac: a call is told by the microphone and live data together, also when the other end has no address', () => {
+  const m = model(), n = new Narrator(), CHAT = { pid: 60, ppid: 1, name: 'WhatsApp', path: '/Applications/WhatsApp.app/Contents/MacOS/WhatsApp', app: 'net.whatsapp.WhatsApp', appPath: '/Applications/WhatsApp.app', desc: 'WhatsApp', system: false };
+  m.ingest({ type: 'procinfo', items: [CHAT] });
+  const news = [];
+  const run = (mic, udp, times = 1, port = 64388) => {
+    let s;
+    for (let i = 0; i < times; i++) {
+      m.ingest({ type: 'exact', dt: 1, net: udp ? [[60, 'UDP', '*', port, udp / 2, udp / 2, 9, 9]] : [], disk: null });
+      s = m.snapshot(tick({ open: [60], mic, procs: [...procs, [60, 5, 100, 0, 0, 0, 0, 0]] }));
+      news.push(...n.story(s, () => ''));
+    }
+    return s.apps.find(a => a.id === 'whatsapp');
+  };
+  assert.equal(run([60], 0).call, false); // a voice message: only the microphone
+  assert.equal(run([], 9000).call, false); // live data without a voice
+  assert.equal(run([30], 9000).call, false); // the system listens, not this program
+  assert.equal(run([60], 9000, 1, 5353).call, false); // devices looking for each other
+  const a = run([60], 9000, 6);
+  assert.equal(a.call, true);
+  assert.equal(a.down + a.up, 9000);
+  assert.deepEqual(a.hosts, []); // no server is invented
+  assert.ok(news.some(x => x.app === 'whatsapp' && /ცოცხალი ზარი/.test(x.text.ka) && /live call/.test(x.text.en)));
+  assert.equal(run([], 2000, 20).call, true); // muted
+  assert.equal(run([], 0, 4).call, true); // a short gap
+  assert.equal(run([60], 0, 4).call, false); // hung up, although something still records
+});
+
+test('words: a call, work in the background and waiting are told in both languages', async () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'i18n.js'), 'utf8');
+  for (const w of ["call: 'ცოცხალი ზარი'", "call: 'Live call'", "back: 'ფონურად მუშაობს'", "back: 'Works in the background'", 'ჩართულია, მაგრამ ახლა არაფერს აკეთებს', 'it is on, but it is doing nothing right now']) assert.ok(text.includes(w), w);
+});

@@ -73,7 +73,7 @@ const ka = {
   satBeamOff: 'სატელიტური კავშირის სხივის ტესტი',
   batLive: (pctVal, ac) => `${pctVal}% · ${ac ? 'დამტენი შეერთებულია ⚡' : 'მუშაობს ბატარეაზე'}`,
   batDesktop: 'პერსონალური კომპიუტერი (ATX კვების ბლოკი · AC)',
-  act: { down: v => `იწერს ${v}`, up: v => `აგზავნის ${v}`, read: v => `კითხულობს ${v}`, write: v => `ინახავს ${v}`, cpu: v => `ითვლის, ${v}`, gpu: v => `ხატავს, ${v}`, ram: v => `მეხსიერება ${v}` }, idle: 'ელოდება', back: 'ფონურად მუშაობს',
+  act: { down: v => `იწერს ${v}`, up: v => `აგზავნის ${v}`, read: v => `კითხულობს ${v}`, write: v => `ინახავს ${v}`, cpu: v => `ითვლის, ${v}`, gpu: v => `ხატავს, ${v}`, ram: v => `მეხსიერება ${v}` }, idle: 'ელოდება', back: 'ფონურად მუშაობს', call: 'ცოცხალი ზარი', idleWhy: 'ელოდება: ჩართულია, მაგრამ ახლა არაფერს აკეთებს.',
   cap: { down: 'იღებს მონაცემებს', up: 'აგზავნის მონაცემებს', read: 'კითხულობს ფაილებს', write: 'ინახავს ფაილებს', cpu: 'ითვლის', gpu: 'ხატავს ეკრანზე', ram: v => (v > 0 ? 'იღებს მეხსიერებას' : 'აბრუნებს მეხსიერებას'), live: 'ცოცხალი კავშირი', input: 'შენ მართავ' },
   parts: {
     cpu: ['პროცესორი', n => `კომპიუტერის ტვინი: ყველა ბრძანებას ის ასრულებს. დაფაზე აღმართული ${n} სვეტი მისი ნაკადებია. რაც უფრო მაღალია სვეტი, მით მეტს მუშაობს.`],
@@ -260,7 +260,7 @@ const en = {
   satBeamOff: 'Test live satellite uplink beam',
   batLive: (pctVal, ac) => `${pctVal}% · ${ac ? 'Charger connected ⚡' : 'Running on battery'}`,
   batDesktop: 'Desktop PC (ATX Power Supply · AC)',
-  act: { down: v => `Downloading ${v}`, up: v => `Sending ${v}`, read: v => `Reading ${v}`, write: v => `Saving ${v}`, cpu: v => `Computing, ${v}`, gpu: v => `Drawing, ${v}`, ram: v => `Memory ${v}` }, idle: 'Waiting', back: 'Works in the background',
+  act: { down: v => `Downloading ${v}`, up: v => `Sending ${v}`, read: v => `Reading ${v}`, write: v => `Saving ${v}`, cpu: v => `Computing, ${v}`, gpu: v => `Drawing, ${v}`, ram: v => `Memory ${v}` }, idle: 'Waiting', back: 'Works in the background', call: 'Live call', idleWhy: 'Waiting: it is on, but it is doing nothing right now.',
   cap: { down: 'receiving data', up: 'sending data', read: 'reading files', write: 'saving files', cpu: 'computing', gpu: 'drawing on screen', ram: v => (v > 0 ? 'taking memory' : 'returning memory'), live: 'live connection', input: 'you are in control' },
   parts: {
     cpu: ['Processor', n => `The brain of the computer: it carries out every command. The ${n} columns on the board are its threads. The taller a column, the harder it works.`],

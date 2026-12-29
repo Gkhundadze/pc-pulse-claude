@@ -20,7 +20,7 @@ final class Sampler {
     private let procs = Procs(), power = ChipPower(), sensors = Sensors(), smc = Smc(), gpu = Gpu(), cards = Cards()
     private var prev: [Int32: Proc] = [:], described: [Int32: Int64] = [:], coreOld: [[UInt32]] = [], at = 0.0
     private var shown: [Int32: (cpu: Double, seen: Double, at: Double, share: Double)] = [:]
-    private var disk: (read: UInt64, wrote: UInt64, busy: UInt64) = (0, 0, 0), battery: Battery?, drives = "[]", ports = "null"
+    private var disk: (read: UInt64, wrote: UInt64, busy: UInt64) = (0, 0, 0), battery: Battery?, mics: [Int32] = [], drives = "[]", ports = "null"
 
     func loop(_ interval: Double) {
         battery = readBattery()
@@ -43,7 +43,7 @@ final class Sampler {
         let now = upTime(), dt = max(0.05, now - at)
         at = now
         let cur = procs.sample(now), load = coreLoad(), all = load.reduce(0, +) / Double(max(1, load.count))
-        if n % 2 == 0 { power.sample(now); sensors.sample(); battery = readBattery(); ports = readPorts() }
+        if n % 2 == 0 { power.sample(now); sensors.sample(); battery = readBattery(); ports = readPorts(); mics = Mics.now() }
         gpu.sample(now)
         let d = diskCounters(), read = Double(d.read &- disk.read) / dt, wrote = Double(d.wrote &- disk.wrote) / dt, busy = min(100, Double(d.busy &- disk.busy) / 1e9 / dt * 100)
         disk = d
@@ -82,7 +82,7 @@ final class Sampler {
         if smc.fans ?? 0 > 0 { b += ",\"fans\":[\(smc.speeds.map { num($0) }.joined(separator: ","))]" }
         let (front, open) = Desk.now()
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-        b += ",\"uptime\":\(uptime()),\"fg\":\(front),\"open\":[\(open.map(String.init).joined(separator: ","))],\"idle\":\(Int64(idle * 1000))"
+        b += ",\"uptime\":\(uptime()),\"fg\":\(front),\"open\":[\(open.map(String.init).joined(separator: ","))],\"mic\":[\(mics.map(String.init).joined(separator: ","))],\"idle\":\(Int64(idle * 1000))"
         // [pid, cpu%, memory, read B/s, write B/s, 0, gpu%, watts]
         b += ",\"procs\":[\(rows.joined(separator: ","))],\"conns\":[\(c.tcp.map { "[\($0.pid),\(str($0.ip)),\($0.port)]" }.joined(separator: ","))],\"udp\":[\(c.udp.map(String.init).joined(separator: ","))]}"
 
