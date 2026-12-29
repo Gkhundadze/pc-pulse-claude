@@ -147,6 +147,7 @@ body.fold-bottom .panel { bottom: 1.5rem; }
 .sl-top { display: flex; align-items: center; gap: .45rem; font-size: .85rem; }
 .sl-top b { flex: 1; font-weight: 600; color: #ffd9b3; }
 .stress-score { font-weight: 600; color: #58eec6; font-size: .86rem; white-space: nowrap; }
+.sl-top.two { flex-wrap: wrap; } .sl-top.two .stress-score { width: 100%; white-space: normal; }
 .sl-bar { height: 5px; border-radius: 5px; background: #2d1d1c; overflow: hidden; margin: .45rem 0; }
 .sl-bar i { display: block; height: 100%; transform-origin: left; background: linear-gradient(90deg, #ffb35c, #ff5b6e); transition: transform .35s linear; }
 .stress-stop {
