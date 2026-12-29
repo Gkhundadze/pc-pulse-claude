@@ -566,7 +566,7 @@ export class Stage {
     }
     this.pipes.u.uTime.value = this.disc.u.uTime.value = t;
     this.flow.u.uTime.value = this.fires.u.uTime.value = pt;
-    this.flow.flush();
+    this.flow.flush(pt);
     this.picture.render(dt);
   }
 

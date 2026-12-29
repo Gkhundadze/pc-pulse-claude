@@ -55,7 +55,7 @@ test('chill: comes with the battery, goes with the charger, and never changes wh
   const d = new Chill(false);
   for (const none of [null, undefined, {}]) { assert.equal(d.plug(none), false); assert.equal(d.on, false); } // a computer without a battery
   assert.match(read('src/main/main.js'), /if \(MAC && chill\.plug\(m\.battery\)\)/);
-  assert.match(read('src/renderer/app.js'), /eco \|\| state\.chill \? 30 : /);
+  assert.match(read('src/renderer/app.js'), /eco \|\| state\.chill \? 30 : MAC && !stage\.flight && now - touched > ALONE \? 30 : 60/);
 });
 
 test('frames: none while nobody can see the window, and what was missed comes back in order', async () => {

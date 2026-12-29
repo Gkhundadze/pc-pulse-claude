@@ -31,24 +31,23 @@ vec3 fly(float e, out vec3 dir){
 const GONE = 'gl_Position = vec4(2., 2., 2., 1.); return;';
 const STRIDE = 12;
 
-// Ring buffer of particles. The CPU writes one line at birth; the GPU flies the particle from there.
-class Emitter {
+// The particles of one kind. The CPU writes one line at birth; the GPU flies the particle from there.
+export class Emitter {
   constructor(base, material, max, uniforms, points) {
     this.max = max;
-    this.next = 0;
+    this.n = this.next = 0;
+    this.from = Infinity; this.to = 0; // what has changed since the last frame
     this.data = new Float32Array(max * STRIDE);
-    for (let i = 0; i < max; i++) this.data[i * STRIDE] = -1e6;
     const g = points ? new THREE.BufferGeometry() : new THREE.InstancedBufferGeometry();
     this.ib = points ? new THREE.InterleavedBuffer(this.data, STRIDE) : new THREE.InstancedInterleavedBuffer(this.data, STRIDE);
     this.ib.setUsage(THREE.DynamicDrawUsage);
     const a = (n, off) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(this.ib, 4, off));
     a('aLife', 0); a('aTint', 4); a('aLane', 8);
-    if (points) g.setDrawRange(0, max);
-    else {
+    if (!points) {
       g.index = base.index;
       g.setAttribute('position', base.attributes.position);
       if (base.attributes.normal) g.setAttribute('normal', base.attributes.normal);
-      g.instanceCount = max;
+      g.instanceCount = 0;
     }
     material.uniforms = uniforms;
     this.mesh = points ? new THREE.Points(g, material) : new THREE.Mesh(g, material);
@@ -56,30 +55,32 @@ class Emitter {
   }
 
   spawn(row, color, start, dur, size, seed, x, y, spread, tail) {
-    const o = this.next * STRIDE, d = this.data;
+    if (this.n === this.max) this.next = (this.next + 1) % this.max; // no room: the places are used again in turn
+    const at = this.n < this.max ? this.n++ : this.next, o = at * STRIDE, d = this.data;
     d[o] = start; d[o + 1] = dur; d[o + 2] = size; d[o + 3] = seed;
     d[o + 4] = color.r; d[o + 5] = color.g; d[o + 6] = color.b; d[o + 7] = row;
     d[o + 8] = x; d[o + 9] = y; d[o + 10] = spread; d[o + 11] = tail;
-    this.dirty ??= [this.next, 0];
-    this.dirty[1]++;
-    this.next = (this.next + 1) % this.max;
+    this.touch(at);
   }
+  touch(at) { this.from = Math.min(this.from, at); this.to = Math.max(this.to, at + 1); }
 
-  flush() {
-    if (!this.dirty) return;
-    const [from, n] = this.dirty, head = Math.min(n, this.max - from);
-    this.ib.clearUpdateRanges();
-    this.ib.addUpdateRange(from * STRIDE, head * STRIDE);
-    if (n > head) this.ib.addUpdateRange(0, Math.min(n - head, this.max) * STRIDE);
-    this.ib.needsUpdate = true;
-    this.dirty = null;
+  // The living stand together at the front and only they are drawn: the last one takes the place of every one that has arrived.
+  flush(now) {
+    const d = this.data;
+    for (let i = 0; i < this.n;) {
+      if (d[i * STRIDE] + d[i * STRIDE + 1] > now) { i++; continue; }
+      if (--this.n > i) { d.copyWithin(i * STRIDE, this.n * STRIDE, (this.n + 1) * STRIDE); this.touch(i); }
+    }
+    const g = this.mesh.geometry, to = Math.min(this.to, this.n);
+    if (this.mesh.isPoints) g.setDrawRange(0, this.n); else g.instanceCount = this.n;
+    this.mesh.visible = this.n > 0;
+    if (to > this.from) { this.ib.clearUpdateRanges(); this.ib.addUpdateRange(this.from * STRIDE, (to - this.from) * STRIDE); this.ib.needsUpdate = true; }
+    this.from = Infinity; this.to = 0;
   }
 
   rebase(shift) {
-    for (let i = 0; i < this.data.length; i += STRIDE) this.data[i] -= shift;
-    this.ib.clearUpdateRanges();
-    this.ib.needsUpdate = true;
-    this.dirty = null;
+    for (let i = 0; i < this.n; i++) this.data[i * STRIDE] -= shift;
+    this.from = 0; this.to = this.n;
   }
 }
 
@@ -232,7 +233,7 @@ export class FlowField {
     for (const e of [this.kinds.down, this.kinds.cpu, this.tails, this.dust]) e.mesh.renderOrder = 10;
   }
   all() { return [...Object.values(this.kinds), this.tails, this.dust]; }
-  flush() { for (const e of this.all()) e.flush(); }
+  flush(now) { for (const e of this.all()) e.flush(now); }
   rebase(shift) { for (const e of this.all()) e.rebase(shift); }
 }
 

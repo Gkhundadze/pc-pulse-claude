@@ -136,9 +136,13 @@ async function main() {
   addEventListener('blur', () => stage.keys.clear());
 
   // ---- frames
+  // Nobody has touched the app for a while: the same picture with half the frames, which is the largest saving there is.
+  const ALONE = 20000;
+  let touched = performance.now();
+  for (const e of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'focus']) addEventListener(e, () => { touched = performance.now(); }, { capture: true, passive: true });
   let prev = performance.now(), slow = 0, meter = { n: 0, at: prev, cost: 0 };
   const loop = now => {
-    const cap = eco || state.chill ? 30 : 60, dt = now - prev;
+    const cap = eco || state.chill ? 30 : MAC && !stage.flight && now - touched > ALONE ? 30 : 60, dt = now - prev;
     if (dt < 800 / cap) return;
     prev = now;
     const a = performance.now();
