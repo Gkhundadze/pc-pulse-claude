@@ -62,12 +62,12 @@ export class Board {
     o.bar.style.transform = `scaleX(${Math.max(0.012, quiet ? 0 : power).toFixed(3)})`;
 
     const news = o.news && o.until > now ? o.news : null;
-    const num = news && news.type !== k ? '' : v; // the number belongs to the sentence under it
+    const num = a.call ? '' : news && news.type !== k ? '' : v; // the number belongs to the sentence under it
     if (o.val.textContent !== num) o.val.textContent = num;
-    const text = news ? news.text[LANG] : quiet ? T.idleSay : o.host ? `${T.from[k]}: ${[o.host.org, o.host.country].filter(Boolean).join(', ')}` : T.doing[k];
-    const glyph = news ? (news.type === 'ram' ? 'hex' : news.type) : quiet ? 'pause' : k === 'ram' ? 'hex' : k;
+    const text = a.call ? T.call : news ? news.text[LANG] : a.back ? T.back : quiet ? T.idleSay : o.host ? `${T.from[k]}: ${[o.host.org, o.host.country].filter(Boolean).join(', ')}` : T.doing[k];
+    const glyph = a.call ? 'live' : news ? (news.type === 'ram' ? 'hex' : news.type) : quiet ? 'pause' : k === 'ram' ? 'hex' : k;
     if (o.glyph !== glyph) { o.glyph = glyph; o.sayIcon.replaceChildren(icon(glyph)); }
-    if (o.say.textContent !== text) { o.say.textContent = text; o.btn.title = text; }
+    if (o.say.textContent !== text) { o.say.textContent = text; o.btn.title = text === T.idleSay ? T.idleWhy : text; }
     o.el.classList.toggle('news', !!news);
     if (o.fresh) { o.fresh = false; o.el.classList.remove('ping'); void o.el.offsetWidth; o.el.classList.add('ping'); }
   }

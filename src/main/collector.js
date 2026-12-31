@@ -39,7 +39,7 @@ class Collector extends EventEmitter {
   requestTrace(ip) { this.child.stdin.write(`trace\t${ip}\n`); }
 
   startExact() {
-    if (this.exactState !== 'off') return;
+    if (process.platform !== 'win32' || this.exactState !== 'off') return; // macOS gives exact figures without a password
     this.setExact('starting');
     const name = `pc-pulse-${randomUUID()}`;
     const server = this.server = net.createServer(sock => {

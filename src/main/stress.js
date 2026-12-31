@@ -2,6 +2,8 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { createInterface } = require('node:readline');
 const { Worker } = require('node:worker_threads');
 
 const DURATION_MS = 20000; // 20s safe auto-stop per stress run
@@ -48,45 +50,38 @@ function slice() {
 slice();
 `;
 
+// Without a helper of its own (Windows): writing goes through to the disk, reading may come from the memory of the system.
 const DISK_WORKER = `
 const fs = require('node:fs');
 const { parentPort, workerData } = require('node:worker_threads');
-const file = workerData.file;
-const CHUNK = 4 * 1024 * 1024; // 4 MB block
-const TOTAL = 64 * 1024 * 1024; // 64 MB scratch ring
-const wbuf = Buffer.allocUnsafe(CHUNK);
-for (let i = 0; i < CHUNK; i += 17) wbuf[i] = (i * 131) & 255;
-const rbuf = Buffer.allocUnsafe(CHUNK);
-let fd = null, pos = 0, reading = false;
-try { fd = fs.openSync(file, 'w+'); } catch (e) { parentPort.postMessage({ err: e.message }); process.exit(0); }
+const CHUNK = 4 * 1024 * 1024, PASS = 64 * 1024 * 1024, TOTAL = 256 * 1024 * 1024;
+const MOST = 8 * 1024 ** 3; // no more is written in one run, so that the test does not wear out an SSD
+const wbuf = require('node:crypto').randomBytes(CHUNK), rbuf = Buffer.allocUnsafe(CHUNK);
+let fd = null, pos = 0, reading = false, wrote = 0;
+try { fd = fs.openSync(workerData.file, 'w+'); } catch (e) { parentPort.postMessage({ err: e.message }); process.exit(0); }
 
 function slice() {
   try {
-    let bytes = 0;
-    if (!reading) {
-      fs.writeSync(fd, wbuf, 0, CHUNK, pos);
-      fs.fsyncSync(fd);
-      bytes += CHUNK;
-      pos += CHUNK;
-      if (pos >= TOTAL) { pos = 0; reading = true; }
-    } else {
-      fs.readSync(fd, rbuf, 0, CHUNK, pos);
-      bytes += CHUNK;
-      pos += CHUNK;
-      if (pos >= TOTAL) { pos = 0; reading = false; }
+    const t0 = performance.now();
+    for (const end = pos + PASS; pos < end; pos += CHUNK) {
+      if (reading) fs.readSync(fd, rbuf, 0, CHUNK, pos); else fs.writeSync(fd, wbuf, 0, CHUNK, pos);
     }
-    parentPort.postMessage({ bytes });
+    if (!reading) { fs.fsyncSync(fd); wrote += PASS; }
+    parentPort.postMessage({ [reading ? 'read' : 'write']: PASS, sec: (performance.now() - t0) / 1000 });
+    if (pos >= TOTAL) { pos = 0; reading = !reading || wrote >= MOST; }
   } catch (e) {
     parentPort.postMessage({ err: e.message });
+    return;
   }
-  setTimeout(slice, 12);
+  setImmediate(slice);
 }
 slice();
 `;
 
 class StressRunner {
-  constructor(onChange = () => {}) {
+  constructor(onChange = () => {}, diskHelper = null) {
     this.onChange = onChange;
+    this.diskHelper = diskHelper; // on a Mac the collector measures the disk itself, past the memory of the system
     this.kind = null; // 'cpu' | 'gpu' | 'ram' | 'disk' | 'combo'
     this.startedAt = 0;
     this.endsAt = 0;
@@ -97,6 +92,7 @@ class StressRunner {
     this.lastRateAt = 0;
     this.rate = 0; // Mops/s (cpu), GB/s (ram), MB/s (disk)
     this.threads = 0;
+    this.disk = { write: 0, read: 0 }; // MB/s
   }
 
   start(kind) {
@@ -112,6 +108,7 @@ class StressRunner {
     this.counter = 0;
     this.lastRateAt = this.startedAt;
     this.rate = 0;
+    this.disk = { write: 0, read: 0 };
 
     const cores = Math.max(1, os.cpus().length);
     const spawnEval = (code, workerData, field) => {
@@ -132,7 +129,7 @@ class StressRunner {
       for (let i = 0; i < 2; i++) spawnEval(RAM_WORKER, null, 'bytes');
     } else if (kind === 'disk') {
       this.threads = 1;
-      spawnEval(DISK_WORKER, { file: this.scratchFile }, 'bytes');
+      this.startDisk();
     } else if (kind === 'gpu') {
       this.threads = 1; // executed on WebGL2 shader cores in renderer
     } else if (kind === 'combo') {
@@ -147,6 +144,31 @@ class StressRunner {
     return this.status();
   }
 
+  startDisk() {
+    const onPass = m => {
+      if (m.err) { console.error('disk test:', m.err); this.stop(); return; }
+      for (const k of ['write', 'read']) if (m[k] && m.sec > 0) {
+        const now = m[k] / 1024 ** 2 / m.sec;
+        this.disk[k] = this.disk[k] > 0 ? this.disk[k] * 0.65 + now * 0.35 : now;
+      }
+      this.rate = this.disk.write;
+    };
+    if (this.diskHelper) {
+      const child = spawn(this.diskHelper, ['--disk-test', this.scratchFile], { stdio: ['pipe', 'pipe', 'ignore'] });
+      const mine = m => { if (this.workers.includes(handle)) onPass(m); };
+      const handle = { terminate: () => child.kill('SIGKILL') };
+      child.on('error', e => mine({ err: e.message }));
+      child.stdin.on('error', () => {});
+      createInterface({ input: child.stdout }).on('line', l => mine(JSON.parse(l)));
+      this.workers.push(handle);
+    } else {
+      const w = new Worker(DISK_WORKER, { eval: true, workerData: { file: this.scratchFile } });
+      w.on('message', m => { if (this.workers.includes(w)) onPass(m); });
+      w.on('error', () => {});
+      this.workers.push(w);
+    }
+  }
+
   accumulate(delta) {
     this.counter += delta;
     const now = Date.now(), dt = (now - this.lastRateAt) / 1000;
@@ -154,7 +176,6 @@ class StressRunner {
       let instant = 0;
       if (this.kind === 'cpu' || this.kind === 'combo') instant = (this.counter / 1e6) / dt; // Mops/s
       else if (this.kind === 'ram') instant = (this.counter / (1024 ** 3)) / dt; // GB/s
-      else if (this.kind === 'disk') instant = (this.counter / (1024 ** 2)) / dt; // MB/s
       this.rate = this.rate > 0 ? this.rate * 0.65 + instant * 0.35 : instant;
       this.counter = 0;
       this.lastRateAt = now;
@@ -180,7 +201,7 @@ class StressRunner {
     const leftSec = Math.max(0, Math.ceil((this.endsAt - now) / 1000));
     const progress = Math.min(1, elapsed / DURATION_MS);
     const unit = this.kind === 'ram' ? 'GB/s' : this.kind === 'disk' ? 'MB/s' : this.kind === 'gpu' ? 'Gops/s' : 'Mops/s';
-    return { active: true, kind: this.kind, progress, leftSec, rate: +this.rate.toFixed(1), unit, threads: this.threads };
+    return { active: true, kind: this.kind, progress, leftSec, rate: +this.rate.toFixed(1), unit, threads: this.threads, ...(this.kind === 'disk' ? { write: Math.round(this.disk.write), read: Math.round(this.disk.read), cached: !this.diskHelper } : {}) };
   }
 }
 

@@ -1,6 +1,9 @@
+import { Frames } from './frames.js';
+import { Gestures } from './gestures.js';
 import { Hud } from './hud.js';
-import { T, setLang } from './i18n.js';
+import { MAC, T, setLang, setPlatform } from './i18n.js';
 import { dress } from './palette.js';
+import { Relief } from './relief.js';
 import { Stage } from './scene/stage.js';
 
 const pulse = window.pulse;
@@ -8,14 +11,16 @@ const $ = id => document.getElementById(id);
 
 async function main() {
   const init = await pulse.init();
+  setPlatform(init.state.platform, init.state.mac);
   setLang(init.state.lang);
   await Promise.all(['400', '500', '600'].flatMap(w => [document.fonts.load(`${w} 20px FiraGO`, 'ა'), document.fonts.load(`${w} 20px FiraGO`, 'a1')]));
-  let state = init.state, selected = null, spot = null, last = null, eco = false, hotTicks = 0;
+  let frames = null, state = init.state, selected = null, spot = null, last = null, eco = false;
+  const relief = new Relief();
   const calm = () => stage.setChill(state.chill || eco);
-  const world = $('world'), stage = new Stage($('scene'), world);
+  const world = $('world'), stage = new Stage($('scene'), world, init.state.mac);
   const hud = new Hud(
     stage,
-    name => pulse.action(name),
+    (name, value) => pulse.action(name, value),
     sel => { selected = sel?.type === 'app' ? sel.id : null; stage.focus(sel); },
     id => { spot = id; stage.orbs.hovered = id; },
     async kind => {
@@ -31,29 +36,32 @@ async function main() {
     stage.laptop.setIconImage(path, url);
   };
   init.icons.forEach(addIcon);
-  stage.setMode(state.mode); stage.morph = 1;
+  const dressMac = st => { if (MAC) { stage.setFinish(st.finish); stage.setName(st.lidShown ? st.lidName : ''); } };
+  stage.setMode(state.mode); dressMac(state); stage.morph = 1;
   calm();
   hud.setState(state);
-  if (!state.seenHelp) hud.help();
+  const greet = () => { if (!state.seenHelp) hud.help(); };
+  if (state.askFinish) hud.askFinish(greet); else greet();
 
   const resize = () => { hud.insets(); stage.resize(innerWidth, innerHeight); if (last) for (const m of Object.values(hud.m)) hud.drawMetric(m); };
   addEventListener('resize', resize);
   resize();
 
   pulse.on('icon', addIcon);
-  pulse.on('state', st => { state = st; stage.setMode(st.mode); calm(); hud.setState(st); });
+  pulse.on('state', st => { state = st; stage.setMode(st.mode); dressMac(st); calm(); hud.setState(st); });
   pulse.on('notice', text => hud.notice(text));
   pulse.on('stress', st => hud.setStress(st));
-  pulse.on('snapshot', s => {
-    if (window.pulseDebug.patch) s = window.pulseDebug.patch(s);
+  const show = (s, news = s.story) => {
     last = s;
     dress(s.apps);
     stage.set(s, [T.load, T.screen(s.cpu.total)]);
-    hud.set(s);
-    const gpuStressing = stage.gpuStress.active;
-    hotTicks = gpuStressing ? 0 : Math.max(-5, Math.min(5, hotTicks + ((s.gpu?.util ?? 0) > 92 ? 1 : -1)));
-    if (hotTicks === 5) eco = true; else if (hotTicks === -5 || gpuStressing) eco = false;
+    hud.set(news === s.story ? s : { ...s, story: news });
+    eco = relief.tick(s.gpu?.util ?? 0, performance.now(), stage.gpuStress.active);
     calm();
+  };
+  pulse.on('snapshot', s => {
+    if (window.pulseDebug.patch) s = window.pulseDebug.patch(s);
+    if (!frames?.keep(s)) show(s);
   });
 
   // ---- pointer: a drag moves the camera, a click without a drag chooses any part, micro-chip, satellite, or app
@@ -77,7 +85,7 @@ async function main() {
       stage.laptop.setHighlight(hoverChip);
     }
     world.className = p && p.type !== 'star' ? 'point' : '';
-    if (app) hud.tip(e.clientX, e.clientY, app.what, T.more);
+    if (app) hud.appTip(e.clientX, e.clientY, app);
     else if (p?.type === 'star') hud.tip(e.clientX, e.clientY, p.name, T.pid(p.pid));
     else if (p?.type === 'node') { const n = hud.nodes.get(p.id); if (n) hud.tip(e.clientX, e.clientY, T.roles[n.role][0], [n.org, hud.placeOf(n)].filter(Boolean).join(', ')); }
     else if (p?.type === 'space') { const sp = T.spaceObjects[p.id]; if (sp) hud.tip(e.clientX, e.clientY, sp[0], T.more); }
@@ -99,14 +107,25 @@ async function main() {
     if (!hud.sel) stage.laptop.setHighlight(null);
     hud.tip();
   });
+  if (MAC) { // before the camera controls see it: they know only the wheel and the pinch, and zoom with both
+    const gestures = new Gestures();
+    world.addEventListener('wheel', e => {
+      const want = gestures.of(e, performance.now());
+      if (want === 'zoom') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      hud.tip();
+      if (gestures.share) stage.swipe(e.deltaX * gestures.share, e.deltaY * gestures.share, want === 'slide');
+    }, { capture: true, passive: false });
+  }
   world.addEventListener('contextmenu', e => e.preventDefault());
 
   // ---- keyboard
   const MOVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
   addEventListener('keydown', e => {
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.ctrlKey || e.altKey || e.metaKey || e.target.tagName === 'INPUT') return;
     if (MOVE.has(e.code)) { stage.keys.add(e.code); e.preventDefault(); }
-    else if (e.key === 'Escape') { if (!$('help').hidden) { $('help').hidden = true; pulse.action('helpSeen'); } else { hud.select(null); stage.home(); } }
+    else if (e.key === 'Escape') { if (!$('help').hidden) $('help').click(); else { hud.select(null); stage.home(); } }
     else if (e.key === 'F11') { e.preventDefault(); pulse.action('fullscreen'); }
     else if (e.code === 'KeyH') hud.togglePanels();
     else if (e.code === 'KeyC') pulse.action('chill');
@@ -117,10 +136,13 @@ async function main() {
   addEventListener('blur', () => stage.keys.clear());
 
   // ---- frames
+  // Nobody has touched the app for a while: the same picture with half the frames, which is the largest saving there is.
+  const ALONE = 20000;
+  let touched = performance.now();
+  for (const e of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'focus']) addEventListener(e, () => { touched = performance.now(); }, { capture: true, passive: true });
   let prev = performance.now(), slow = 0, meter = { n: 0, at: prev, cost: 0 };
   const loop = now => {
-    requestAnimationFrame(loop);
-    const cap = eco || state.chill ? 30 : 60, dt = now - prev;
+    const cap = eco || state.chill ? 30 : MAC && !stage.flight && now - touched > ALONE ? 30 : 60, dt = now - prev;
     if (dt < 800 / cap) return;
     prev = now;
     const a = performance.now();
@@ -138,7 +160,9 @@ async function main() {
     }
   };
   window.pulseDebug = { stage, hud, pulse, patch: null };
-  requestAnimationFrame(loop);
+  // back in sight: the charts get what they missed, the scene only the present
+  frames = new Frames(document, loop, { back: list => { prev = performance.now(); meter = { n: 0, at: prev, cost: 0 }; hud.catchUp(list.slice(0, -1)); show({ ...list.at(-1), story: [] }, list.flatMap(s => s.story)); } });
+  window.pulseDebug.frames = frames;
 }
 
 main().catch(e => { console.error(e.stack); $('h-title').textContent = T.failed; $('h-text').textContent = e.message; });

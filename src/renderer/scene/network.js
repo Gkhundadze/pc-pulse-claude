@@ -5,12 +5,13 @@ import { NIC, PORT } from './laptop.js';
 
 export const ROUTER = new THREE.Vector3(4.9, 0, -3.9);
 const ANTENNA = new THREE.Vector3(4.9, 1.2, -3.9);
-const CARD = new THREE.Vector3(NIC.x, 0.75, NIC.z);
+const CARD = new THREE.Vector3();
 const lg = (v, base, span) => Math.min(1, Math.log10(1 + v / base) / span);
 
 // Router, Ethernet cable and Wi-Fi waves: the road between the internet and the network card.
 export class Network {
   constructor(env) {
+    CARD.set(NIC.x, 0.75, NIC.z);
     this.group = new THREE.Group();
     this.u = { uTime: { value: 0 } };
     this.wifi = { on: 0, down: 0, up: 0, signal: 0 };
@@ -59,9 +60,10 @@ export class Network {
 
   buildCable(env) {
     // the same curve is used by the shader and by the particles that run inside it
-    this.path = [new THREE.Vector3(), new THREE.Vector3(6.4, 0.02, 1.9), new THREE.Vector3(7.0, 0.05, -2.6), new THREE.Vector3(5.75, 0.2, -4.35)];
-    this.plugged = new THREE.Vector3(PORT.x + 0.10, PORT.y - 0.005, PORT.z); // its front sits inside the socket
-    this.loose = new THREE.Vector3(PORT.x + 1.15, 0.07, PORT.z + 0.75);
+    const left = this.left = PORT.x < 0, s = left ? -1 : 1; // on a Mac the socket is on the left, with an adapter in it, and the cable runs behind the screen
+    this.path = [new THREE.Vector3(), ...(left ? [[-8.4, 0.02, -1.2], [-3.4, 0.05, -8.6]] : [[6.4, 0.02, 1.9], [7.0, 0.05, -2.6]]).map(p => new THREE.Vector3(...p)), new THREE.Vector3(5.75, 0.2, -4.35)];
+    this.plugged = new THREE.Vector3(PORT.x + (left ? -0.62 : 0.10), PORT.y - 0.005, PORT.z); // its front sits inside the socket
+    this.loose = new THREE.Vector3(PORT.x + s * 1.15, 0.07, PORT.z + 0.75);
     this.path[0].copy(this.loose);
     const seg = 140, ring = 12, pos = [], idx = [];
     for (let i = 0; i <= seg; i++) for (let j = 0; j <= ring; j++) pos.push(i / seg, j / ring * Math.PI * 2, 0);
@@ -109,6 +111,13 @@ export class Network {
       plug.add(w);
     }
     this.group.add(tube, plug);
+    if (left) { // USB-C to Ethernet
+      this.adapter = new THREE.Group();
+      const white = new THREE.MeshStandardMaterial({ color: 0xb9c0c6, roughness: 0.45, envMap: env, envMapIntensity: 0.6 }), box = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.17, 0.27, 3, 0.04), white), stem = new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.07, 0.17, 2, 0.02), white);
+      box.position.x = -0.30; stem.position.x = -0.04;
+      this.adapter.add(box, stem);
+      this.group.add(this.adapter);
+    }
   }
 
   // Wave fronts: pieces of a sphere that grow out of the sender. Blue comes to the card, orange leaves it.
@@ -150,7 +159,8 @@ export class Network {
     this.cu.uOn.value = c.on; this.cu.uDown.value = c.down; this.cu.uUp.value = c.up;
     this.path[0].lerpVectors(this.loose, this.plugged, THREE.MathUtils.smoothstep(c.on, 0, 1));
     this.plug.position.copy(this.path[0]);
-    this.plug.rotation.y = THREE.MathUtils.lerp(-0.35, 0, c.on);
+    this.plug.rotation.y = THREE.MathUtils.lerp(-0.35, 0, c.on) + (this.left ? Math.PI : 0);
+    if (this.adapter) { this.adapter.position.set(PORT.x, PORT.y - 0.1, this.plugged.z); this.adapter.visible = c.present > 0.5; }
     this.cableMesh.visible = this.plug.visible = c.present > 0.5;
 
     this.phase += dt * (0.22 + 0.2 * Math.max(w.down, w.up));

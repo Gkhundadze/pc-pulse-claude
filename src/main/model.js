@@ -1,7 +1,8 @@
 'use strict';
 const { isPrivate } = require('./geo');
+const { Energy } = require('./energy');
 const { Paths } = require('./paths');
-const { APPS, FOLLOW_PARENT, ALIAS, WINDOWS_GROUP, SELF_GROUP, both, unknown } = require('./catalog');
+const { APPS, FOLLOW_PARENT, ALIAS, WINDOWS_GROUP, SELF_GROUP, MAC_ID, MAC_APPS, MAC_PARTS, MAC_GROUP, both, unknown } = require('./catalog');
 
 const LOCAL = { ka: 'შენი სახლის ქსელი', en: 'Your home network' };
 
@@ -9,17 +10,25 @@ const SLOTS = 9;          // programs drawn as spheres at the same time
 const HOSTS = 6;          // servers of one program that get a line on the map
 const MIN_STAY = 10;      // ticks a sphere stays before it can be replaced
 const KB = 1024, MB = KB * KB;
+const CALL = 1 * KB, TALKS = 300, HANGS = 3; // bytes per second that start a call and that keep it, seconds of silence that end it
+const CHATTER = new Set([53, 67, 68, 123, 137, 138, 443, 1900, 3702, 5353]); // local ports of devices looking for each other, not of calls
+const WORKS = 4, RESTS = 15; // seconds of real work after which a closed program is shown again, and of rest after which it goes
 
 // Turns raw collector ticks (hundreds of processes) into the handful of things a person can follow.
 class Model {
-  constructor({ geo, selfPid, ask = () => {}, resolve = async () => [] }) {
+  constructor({ geo, selfPid, mac = false, ask = () => {}, resolve = async () => [] }) {
     this.geo = geo;
     this.paths = new Paths({ geo, ask, resolve }); // the stations between the provider and the servers
     this.selfPid = selfPid;
+    this.mac = mac;
+    this.energy = mac ? new Energy() : null;
+    this.system = mac ? MAC_GROUP : WINDOWS_GROUP; // its id is 'windows' on both, the screen knows it by that name
     this.info = new Map();      // pid -> {name, ppid, path, desc, company}
     this.services = new Map();  // pid -> [display names]
     this.dns = new Map();
     this.groups = new Map();    // group id -> long-lived state
+    this.calls = new Map();     // group id -> seconds without voice, for the programs in a call
+    this.stands = new Map();    // group id -> is the program open, and if not, does it work in the background (only on a Mac)
     this.slots = Array(SLOTS).fill(null);
     this.baseline = new Map();  // pid -> usual I/O operations/s while the network is quiet
     this.exact = null;          // what the elevated helper measured last
@@ -58,7 +67,8 @@ class Model {
 
   groupOf(pid, depth = 0) {
     const p = this.info.get(pid) ?? this.past.get(pid)?.p;
-    if (!p) return { id: 'windows', def: WINDOWS_GROUP };
+    if (!p) return { id: 'windows', def: this.system };
+    if (this.mac) return this.macGroupOf(pid, p);
     if (pid === this.selfPid || p.ppid === this.selfPid) return { id: 'self', def: SELF_GROUP };
     let base = p.name.toLowerCase().replace(/\.exe$/, '');
     if (FOLLOW_PARENT.has(base) && depth < 3 && p.ppid > 4 && this.info.has(p.ppid) && p.ppid !== pid) return this.groupOf(p.ppid, depth + 1);
@@ -69,6 +79,50 @@ class Model {
     return { id: base, def: { title: both(title), kind: 'app', what: unknown(p.company?.trim()) } };
   }
 
+  // On a Mac the collector already knows which program a process works for.
+  macGroupOf(pid, p) {
+    for (let q = p, id = pid, i = 0; q && i < 6; id = q.ppid, q = this.info.get(id), i++) if (id === this.selfPid || q.for === this.selfPid) return { id: 'self', def: SELF_GROUP };
+    const mine = this.info.get(this.selfPid)?.appPath;
+    if (mine && p.appPath === mine) return { id: 'self', def: SELF_GROUP }; // another copy of this app, one that a test started for example
+    const base = p.name.toLowerCase(), own = !p.system && !(p.appPath && p.path?.startsWith(`${p.appPath}/`)) && APPS[ALIAS[base] ?? base];
+    if (own) return { id: ALIAS[base] ?? base, def: own }; // a known tool stays itself, whichever window it was started from
+    if (p.app || p.appPath) {
+      const app = (p.app ?? p.appPath).toLowerCase(), id = MAC_ID[app] ?? app, title = (p.desc ?? p.name).replace(/[\u200e\u200f]/g, '').trim().slice(0, 28);
+      return { id, def: MAC_APPS[id] ?? APPS[id] ?? { title: both(title), kind: 'app', what: unknown() } };
+    }
+    if (p.system || !p.path) return { id: 'windows', def: this.system };
+    return { id: base, def: { title: both(p.name.slice(0, 28)), kind: 'app', what: unknown() } };
+  }
+
+  // On a Mac a program leaves processes behind: Books stays for half a minute after it was quit, the search part of Mail for weeks.
+  // A program is open while macOS shows it in the Dock. A closed one keeps a figure only while it really does something for a while,
+  // everything else that is left counts as macOS. Returns the groups of this tick's processes.
+  stand(t, exact) {
+    if (!this.mac || !t.open) return null;
+    const open = new Set(t.open), of = new Map(), now = new Map();
+    for (const [pid, cpu, , r, w, , gpu] of t.procs) {
+      const g = this.groupOf(pid);
+      of.set(pid, g);
+      let o = now.get(g.id);
+      if (!o) now.set(g.id, o = { open: g.id === 'windows' || g.id === 'self', cpu: 0, gpu: 0, io: 0, net: 0 });
+      o.open ||= open.has(pid) || pid === t.fg;
+      o.cpu += cpu; o.gpu += gpu; o.io += r + w;
+    }
+    for (const [pid, , , , down, up] of exact?.net ?? []) if (of.has(pid)) now.get(of.get(pid).id).net += down + up;
+    for (const id of this.stands.keys()) if (!now.has(id)) this.stands.delete(id);
+    for (const [id, o] of now) {
+      let s = this.stands.get(id);
+      if (!s) this.stands.set(id, s = { open: false, back: false, work: 0, rest: 0 });
+      if (o.open || s.open) { Object.assign(s, { open: o.open, back: false, work: 0, rest: 0 }); continue; } // what it does while it closes is not work
+      const busy = o.cpu > 1 || o.gpu > 2 || o.io > 200 * KB || o.net > 5 * KB;
+      s.work = Math.max(0, Math.min(WORKS, s.work + (busy ? t.dt : -t.dt)));
+      s.rest = busy ? 0 : s.rest + t.dt;
+      if (!s.back && s.work >= WORKS) s.back = true;
+      else if (s.back && s.rest >= RESTS) { s.back = false; s.work = 0; }
+    }
+    return of;
+  }
+
   snapshot(t) {
     this.ticks++;
     if (this.fresh.length) this.exact = average(this.fresh.splice(0)); // the helper has its own clock: one tick can bring two messages or none
@@ -76,29 +130,36 @@ class Model {
     const live = new Set();
     const g = new Map();
     const pidGroup = new Map();
+    const of = this.stand(t, exact), left = new Set();
+    const whose = pid => {
+      const w = of?.get(pid) ?? this.groupOf(pid), s = of && this.stands.get(w.id);
+      if (!s || s.open || s.back) return w;
+      left.add(w.id);
+      return { id: 'windows', def: this.system };
+    };
     const get = pid => {
-      const { id, def } = this.groupOf(pid);
+      const { id, def } = whose(pid);
       let x = g.get(id);
-      if (!x) g.set(id, x = { id, name: def.title, about: def.what, title: def.title[this.lang], what: def.what[this.lang], kindId: def.kind, pids: [], cpu: 0, ram: 0, gpu: 0, read: 0, write: 0, down: 0, up: 0, live: 0, ramDelta: 0, fg: false, hosts: new Map() });
+      if (!x) g.set(id, x = { id, name: def.title, about: def.what, title: def.title[this.lang], what: def.what[this.lang], kindId: def.kind, pids: [], cpu: 0, ram: 0, gpu: 0, watts: 0, read: 0, write: 0, down: 0, up: 0, live: 0, ramDelta: 0, fg: false, call: false, back: !!of && !!this.stands.get(id)?.back, hosts: new Map() });
       pidGroup.set(pid, x);
       return x;
     };
 
     let ioR = 0, ioW = 0;
     const stars = [];
-    for (const [pid, cpu, ws, r, w, , gpu] of t.procs) {
+    for (const [pid, cpu, ws, r, w, , gpu, watts] of t.procs) {
       live.add(pid);
       const x = get(pid);
       x.pids.push(pid);
-      x.cpu += cpu; x.ram += ws; x.gpu += gpu;
-      if (!exact?.disk && x.id !== 'self') { // this app keeps no files; its counters are only pipes between its own parts
+      x.cpu += cpu; x.ram += ws; x.gpu += gpu; x.watts += watts ?? 0;
+      if (!exact?.disk && (this.mac || x.id !== 'self')) { // this app keeps no files; its counters are only pipes between its own parts
         x.read += r; x.write += w; ioR += r; ioW += w; }
       if (pid === t.fg) x.fg = true;
-      stars.push([pid, this.info.get(pid)?.name ?? 'Windows', Math.round(cpu * 10) / 10]);
+      stars.push([pid, this.info.get(pid)?.name ?? this.system.title.en, Math.round(cpu * 10) / 10]);
     }
     for (const pid of this.info.keys()) if (!live.has(pid)) { this.past.set(pid, { p: this.info.get(pid), at: this.ticks }); this.info.delete(pid); this.baseline.delete(pid); }
     for (const [pid, o] of this.past) if (live.has(pid) || this.ticks - o.at > 3) this.past.delete(pid);
-    if (exact) for (const [pid] of [...exact.net, ...exact.disk ?? []]) if (!pidGroup.has(pid) && this.past.has(pid) && this.groups.has(this.groupOf(pid).id)) get(pid); // only while its figure is still here, or it would be told as opened again
+    if (exact) for (const [pid] of [...exact.net, ...exact.disk ?? []]) if (!pidGroup.has(pid) && this.past.has(pid) && this.groups.has(whose(pid).id)) get(pid); // only while its figure is still here, or it would be told as opened again
 
     if (exact?.disk) {
       for (const [pid, r, w] of exact.disk) { const x = pidGroup.get(pid); if (x) { x.read += r; x.write += w; } }
@@ -115,12 +176,27 @@ class Model {
     const home = this.home = this.provider();
     home.org = home.name;
     const conns = this.network(t, exact, pidGroup);
+    this.talk(t, g, pidGroup);
+    const energy = this.energy?.add(t, [...g.values()]) ?? null;
     const apps = this.choose([...g.values()]);
     return {
-      exact: !!exact, host: this.host, cpu: t.cpu, mem: t.mem, disk: t.disk, net: t.net, gpu: pickGpu(t.gpu), temps: t.temps ?? null, battery: t.battery ?? null, uptime: t.uptime, input: t.idle < 1500,
-      apps, stars, conns, processCount: t.procs.length, groupCount: g.size, groups: g,
+      exact: !!exact, host: this.host, cpu: t.cpu, mem: t.mem, disk: t.disk, net: t.net, gpu: pickGpu(t.gpu), temps: t.temps ?? null, battery: t.battery ?? null, power: t.power ?? null, ports: t.ports ?? null, energy, uptime: t.uptime, input: t.idle < 1500,
+      apps, stars, conns, processCount: t.procs.length, groupCount: g.size, groups: g, left,
       ...this.ways(apps), provider: home, top: top(g),
     };
+  }
+
+  // A call: a program listens to the microphone and at the same time sends and receives live data. Who mutes himself is still in the call,
+  // so it lasts as long as the data goes on. The microphone alone is a recording, and live data alone may be a game.
+  talk(t, g, pidGroup) {
+    const mic = new Set((t.mic ?? []).map(pid => pidGroup.get(pid)?.id));
+    for (const id of this.calls.keys()) if (!g.has(id)) this.calls.delete(id);
+    for (const x of g.values()) {
+      if (x.id === 'windows' || x.id === 'self' || x.kindId === 'game') continue;
+      if (this.calls.has(x.id)) { const quiet = x.live > TALKS ? 0 : this.calls.get(x.id) + t.dt; if (quiet < HANGS) this.calls.set(x.id, quiet); else this.calls.delete(x.id); }
+      else if (mic.has(x.id) && x.live > CALL) this.calls.set(x.id, 0);
+      x.call = this.calls.has(x.id);
+    }
   }
 
   network(t, exact, pidGroup) {
@@ -146,8 +222,9 @@ class Model {
         const x = pidGroup.get(pid);
         if (x) {
           x.down += down; x.up += up;
-          if (proto === 'UDP' && port !== 443 && port !== 80 && port !== 53 && !this.geo.lookup(ip).local) x.live += down + up; // calls and games
+          if (proto === 'UDP' && port !== 443 && port !== 80 && port !== 53 && (ip === '*' ? !CHATTER.has(port) : !this.geo.lookup(ip).local)) x.live += down + up; // calls and games
         }
+        if (ip === '*') continue; // counted, but there is no server to show
         push(pid, ip, port, proto, down, up, pi, po);
         seen.add(`${pid}|${ip}|${port}`);
       }
@@ -223,15 +300,23 @@ class Model {
       if (!id) return [];
       const x = byId.get(id);
       const hosts = [...x.hosts.values()].sort((a, b) => b.down + b.up - a.down - a.up);
-      const services = x.id === 'windows' ? [...new Set(x.pids.flatMap(p => this.services.get(p) ?? []))].slice(0, 60) : null;
-      return [{ ...x, hosts, slot, services, path: this.pathOf(x), count: x.pids.length, pids: undefined }];
+      const parts = this.mac && x.id === 'windows' ? this.partsOf(x.pids) : null;
+      const services = x.id === 'windows' && !this.mac ? [...new Set(x.pids.flatMap(p => this.services.get(p) ?? []))].slice(0, 60) : null;
+      return [{ ...x, hosts, slot, services, parts, path: this.pathOf(x), count: x.pids.length, pids: undefined }];
     });
+  }
+
+  // What the best known parts of macOS do, those that are running now.
+  partsOf(pids) {
+    const here = new Set(pids.map(p => this.info.get(p)?.name));
+    return Object.entries(MAC_PARTS).filter(([name]) => here.has(name)).map(([name, [ka, en]]) => [name, this.lang === 'ka' ? ka : en]);
   }
 
   seat(i, x) { this.slots[i] = x.id; this.groups.get(x.id).since = this.ticks; }
 
   pathOf(x) {
     if (x.id === 'windows' || x.id === 'self') return null;
+    if (this.mac) for (const pid of x.pids) if (this.info.get(pid)?.appPath) return this.info.get(pid).appPath; // the bundle has the icon
     for (const pid of x.pids) {
       const p = this.info.get(pid);
       if (p?.path && p.name.toLowerCase().replace(/\.exe$/, '') === x.id) return p.path;

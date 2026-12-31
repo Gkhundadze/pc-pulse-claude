@@ -72,6 +72,7 @@ const KNOWN = [
   [/google|youtube/i, 'Google'], [/microsoft/i, 'Microsoft'], [/amazon|aws/i, 'Amazon'], [/cloudflare/i, 'Cloudflare'],
   [/akamai/i, 'Akamai'], [/fastly/i, 'Fastly'], [/facebook|meta platforms/i, 'Meta (Facebook)'], [/apple/i, 'Apple'], [/valve/i, 'Valve (Steam)'],
   [/telegram/i, 'Telegram'], [/zoom/i, 'Zoom'], [/discord/i, 'Discord'], [/anthropic/i, 'Anthropic'], [/github/i, 'GitHub'], [/netflix/i, 'Netflix'],
+  [/^societe francaise du radiotelephone?\b|^sfr( s\.?a\.?)?$/i, 'SFR'], [/^orange (s\.?a\b|espagne|slovensko|polska|romania|belgium|moldova|business)|^orange$|^france telecom/i, 'Orange'], [/^bouygues tel/i, 'Bouygues'], [/^free( (mobile|pro))?( sas)?$|^proxad/i, 'Free'],
   [/^vodafone|cable and wireless/i, 'Vodafone'], [/arelion|telia (company|carrier)/i, 'Arelion'], [/^cogent comm/i, 'Cogent'], [/^level ?3 (comm|parent|carrier|lumen)|^lumen tech|centurylink/i, 'Lumen'], [/hurricane electric/i, 'Hurricane Electric'], [/^ntt (america|comm|global)/i, 'NTT'], [/seabone|sparkle/i, 'Sparkle'],
   [/spotify/i, 'Spotify'], [/twitch/i, 'Twitch'], [/tiktok|bytedance/i, 'TikTok'], [/oracle/i, 'Oracle'], [/digitalocean/i, 'DigitalOcean'], [/hetzner/i, 'Hetzner'], [/ovh/i, 'OVH'],
 ];
@@ -82,4 +83,4 @@ function prettyOrg(s) {
   return s.replace(/,?\s+(Inc|LLC|Ltd|Limited|Corp|Corporation|GmbH|S\.?A\.?|B\.?V\.?|Co|PLC|JSC|AS|AB|Pty)\.?(?=$|,|\s)/gi, '').replace(/[,\s.]+$/, '').slice(0, 34) || s;
 }
 
-module.exports = { Geo, isPrivate };
+module.exports = { Geo, isPrivate, prettyOrg };

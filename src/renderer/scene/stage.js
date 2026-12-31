@@ -1,23 +1,23 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { MAC } from '../i18n.js';
+import { MacPicture, Picture } from './picture.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLOW, RGB } from '../palette.js';
 import { Backdrop } from './backdrop.js';
 import { Fireworks, FlowField, LANE, Pipes } from './flow.js';
 import { Globe, GLOBE_POS, GLOBE_R, isSatelliteOrg } from './globe.js';
 import { GpuStress } from '../stressGpu.js';
+import { LID } from './air.js';
 import { BEHIND, Disc, Mirror } from './ground.js';
+import { Glide } from '../glide.js';
+import { fit, LOW, Orbit } from './orbit.js';
 import { BITS, Laptop, LINES, NIC, PARTS } from './laptop.js';
+import { HITS, MacBook, NAMES, useMac } from './m3.js';
 import { D, Pcb, SPOTS, W, Y } from './pcb.js';
 import { CARD } from './lines.js';
 import { Network, ROUTER } from './network.js';
 import { Orbs } from './orbs.js';
-import { branch, loop, MODES, Routes, trip } from './routes.js';
+import { bezier, branch, loop, MODES, Routes, trip } from './routes.js';
 import { Stars } from './stars.js';
 import { Threads } from './threads.js';
 
@@ -25,6 +25,9 @@ const lg = (v, base, span) => Math.min(1, Math.log10(1 + v / base) / span);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0), DARK = new THREE.Color(0, 0, 0);
 const HOME = { pos: V(0, 8.6, 23.2), at: V(0, 2.0, -1.2) };
+const STEEP = 0.21; // radians
+const FRAME = [[-6.4, 3.8, -4.4, 1.5], [6.4, 4.3, -4.6, 1.5], [-6.4, 2.2, -1.2, 1.7], [6.5, 2.5, -1.2, 1.7], [-5.7, 1.1, 1.9, 1.7], [5.7, 1.1, 1.9, 1.7], [-3.4, 0.6, 4.3, 1.7], [3.4, 0.6, 4.3, 1.7], [0, 0.6, 5.1, 1.7], [...GLOBE_POS.toArray(), GLOBE_R]]; // what the home view shows: all seats with their names, and the Earth
+const HELD = { turn: [0, 3], slide: [2] }; // states of the camera controls: mouse and one finger, right button
 const PAD = V(0.15, 0.34, 1.6);
 const PLACE = Object.fromEntries([...Object.entries(PARTS), ['pad', PAD]].map(([id, p]) => [id, { p: id === 'net' ? CARD.at : p, r: 0 }]));
 const PART_TINT = { cpu: RGB.cpu, ram: RGB.ram, gpu: RGB.gpu, disk: RGB.read, net: RGB.down };
@@ -41,8 +44,18 @@ const STYLE = {
 const flowRate = b => (b < 60 ? 0 : 2.2 * Math.pow(Math.log2(1 + b / 1200), 1.3) + 0.5);
 const SIZE = { read: 0.075, write: 0.08, cpu: 0.16, gpu: 0.095, ram: 0.085, input: 0.075 };
 
+// How thick the thread of energy is: it grows with the watts, and one watt is seen well next to the five of a resting MacBook.
+export const thick = w => 0.010 + 0.034 * Math.sqrt(Math.min(20, Math.max(0, w)));
+const REST = '~'; // the part of the energy that no program explains: the screen and everything else
+
 export class Stage {
-  constructor(canvas, surface) {
+  constructor(canvas, surface, mac) {
+    if (MAC) {
+      useMac(PAD, mac);
+      if (SPOTS.battery) PLACE.battery = { p: V(SPOTS.fan ? -1.68 : -2.12, 0.36, SPOTS.battery[1]), r: 0 };
+      for (const id of ['mains', 'magsafe', 'usb1', 'usb2']) if (SPOTS[id]) PLACE[id] = { p: V(SPOTS[id][0], 0.36, SPOTS[id][1]), r: 0 };
+    }
+    this.energy = new Map();
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false, stencil: false });
     r.toneMapping = THREE.NeutralToneMapping;
     r.toneMappingExposure = 1.05;
@@ -58,10 +71,20 @@ export class Stage {
     this.inset = { l: 0, r: 0, b: 0, x: 0, y: 0 };
 
     // drag to look around, right button to slide, wheel to come closer
-    const c = this.controls = new OrbitControls(this.camera, surface);
-    Object.assign(c, { enableDamping: true, dampingFactor: 0.07, rotateSpeed: 0.55, panSpeed: 0.8, zoomSpeed: 0.9, zoomToCursor: true, minDistance: 0.9, maxDistance: 80, maxPolarAngle: 1.66, autoRotateSpeed: 0.55 });
+    const c = this.controls = new Orbit(this.camera, surface);
+    Object.assign(c, { enableDamping: false, rotateSpeed: 0.55, panSpeed: 1, zoomSpeed: 0.9, zoomToCursor: true, minDistance: 0.9, maxDistance: 80, autoRotateSpeed: 0.55 });
     c.target.copy(HOME.at);
-    c.addEventListener('start', () => { this.flight = null; this.free = true; });
+    c.addEventListener('start', () => { this.flight = null; this.free = true; this.glide.stop(); });
+    // The scene goes exactly with the hand and stops with it; only a release in the middle of a movement runs on for a moment.
+    this.glide = new Glide();
+    let at = null;
+    surface.addEventListener('pointerdown', e => { if (e.isPrimary) at = [e.clientX, e.clientY]; });
+    surface.addEventListener('pointermove', e => {
+      if (!at || !e.isPrimary) return;
+      if (HELD.turn.includes(c.state) || HELD.slide.includes(c.state)) this.glide.move(e.clientX - at[0], e.clientY - at[1], performance.now());
+      at = [e.clientX, e.clientY];
+    });
+    c.addEventListener('end', () => { if (!at || c.state === -1) return; at = null; this.gliding = HELD.slide.includes(c.state); this.glide.release(performance.now()); });
     this.fly(HOME.pos, HOME.at, 2.8);
 
     const pm = new THREE.PMREMGenerator(r);
@@ -75,7 +98,7 @@ export class Stage {
     }
 
     this.back = new Backdrop();
-    this.laptop = new Laptop(env);
+    this.laptop = MAC ? new MacBook(env, mac) : new Laptop(env);
     this.globe = new Globe();
     this.gpuStress = new GpuStress();
     this.satTest = false;
@@ -111,28 +134,13 @@ export class Stage {
     this.hit = [];
     this.threads = new Threads(this);
     const hidden = (geo, id) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ visible: false })); m.userData.pick = { type: 'part', id }; this.hit.push(m); this.scene.add(m); return m; };
-    for (const [id, w, d, h] of [['cpu', 1.8, 1.8, 0.9], ['ram', 2.1, 1.8, 0.4], ['gpu', 0.96, 1.6, 0.4], ['disk', 2.4, 1, 0.4], ['net', 1.9, 1.0, 0.7]]) hidden(new THREE.BoxGeometry(w, h, d), id).position.copy(PARTS[id]).setY(0.25 + h / 2);
+    if (MAC) for (const [id, [x, z, w, d], h] of HITS) hidden(new THREE.BoxGeometry(w, h, d), id).position.set(x, Y + h / 2, z);
+    else for (const [id, w, d, h] of [['cpu', 1.8, 1.8, 0.9], ['ram', 2.1, 1.8, 0.4], ['gpu', 0.96, 1.6, 0.4], ['disk', 2.4, 1, 0.4], ['net', 1.9, 1.0, 0.7]]) hidden(new THREE.BoxGeometry(w, h, d), id).position.copy(PARTS[id]).setY(0.25 + h / 2);
     for (const [id, [h, of]] of Object.entries(BITS)) { const [x, z, w, d] = SPOTS[id], m = hidden(new THREE.BoxGeometry(w, h, d), id); m.position.set(x, Y + h / 2, z); m.userData.pick = { type: 'bit', id, of }; }
-    hidden(new THREE.TubeGeometry(new THREE.CubicBezierCurve3(this.net.plugged, ...this.net.path.slice(1)), 40, 0.2, 6), 'cable');
+    this.cableHit = hidden(new THREE.TubeGeometry(new THREE.CubicBezierCurve3(this.net.plugged, ...this.net.path.slice(1)), 40, 0.2, 6), 'cable');
     this.threads.hubs.isp.group.add(hidden(new THREE.BoxGeometry(2, 1.3, 1), 'provider'));
 
-    this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(4, 4), 0.5, 0.62, 0.72));
-    this.composer.addPass(new OutputPass());
-    this.grade = new ShaderPass({
-      uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uIn: { value: 0 } },
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: /* glsl */`
-        uniform sampler2D tDiffuse; uniform float uTime, uIn; varying vec2 vUv;
-        float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime) * 43758.5453); }
-        void main(){ vec2 q = vUv - .5; float r = dot(q, q);
-          vec3 c = texture2D(tDiffuse, vUv).rgb;
-          c *= 1. - smoothstep(.18, .75, r * 1.25) * .6;
-          c += (h(gl_FragCoord.xy) - .5) * .014;                  // dither: no banding in dark gradients
-          gl_FragColor = vec4(c * uIn, 1.); }`,
-    });
-    this.composer.addPass(this.grade);
+    this.picture = MAC ? new MacPicture(r, this.scene, this.camera, this.mirror) : new Picture(r, this.scene, this.camera);
 
     this.ray = new THREE.Raycaster();
     this.streams = new Map();
@@ -145,22 +153,36 @@ export class Stage {
   load(earth) { return this.globe.load(earth, Math.min(8, this.renderer.capabilities.getMaxAnisotropy())); }
 
   resize(w, h) {
+    const same = w === this.w && h === this.h;
     this.w = w; this.h = h;
-    const pr = Math.min(window.devicePixelRatio, 1.5) * this.quality * (this.chill ? 0.75 : 1);
+    const pr = Math.min(window.devicePixelRatio, MAC ? 1.3 : 1.5) * this.quality * (this.chill ? 0.75 : 1);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(pr);
-    this.composer.setSize(w, h);
+    this.picture.resize(w, h, pr);
     this.camera.aspect = w / h;
     this.flow.u.uAspect.value = w / h;
     this.px = h * pr;
     this.flow.u.uPx.value = this.disc.u.uPx.value = this.px * this.camera.projectionMatrix.elements[5] * 0.5;
     this.mirror.resize(w * pr, h * pr);
     this.reframe(true);
+    if (!same) this.settle();
   }
 
   // Keep the middle of the scene in the middle of the space the panels leave free.
-  setInsets(l, r, b) { Object.assign(this.inset, { l, r, b }); }
+  setInsets(l, r, b) {
+    const i = this.inset, same = Math.abs(l - i.l) + Math.abs(r - i.r) + Math.abs(b - i.b) < 1;
+    Object.assign(i, { l, r, b });
+    if (!same) this.settle();
+  }
+  // The home view depends on the free space. When that changes, the camera that stands at home goes to the new one.
+  settle() {
+    if (!this.w) return;
+    const i = this.inset, w = Math.max(240, this.w - i.l - i.r - 72), h = Math.max(200, this.h - i.b - 40);
+    const dir = V(0, 0, 0).copy(HOME.pos).sub(HOME.at);
+    if (MAC) { const s = new THREE.Spherical().setFromVector3(dir); s.phi -= STEEP * THREE.MathUtils.clamp((1.9 - w / h) / 0.8, 0, 1); dir.setFromSpherical(s); } // in a narrow space a look from higher up keeps the figures apart
+    this.controls.home = fit(FRAME, HOME.at, dir, w, h, this.h / 2 / Math.tan(this.camera.fov * Math.PI / 360));
+    if (!this.free && !this.controls.autoRotate) this.home(this.clock < 2 ? 2.8 : 1.25);
+  }
   reframe(now) {
     const i = this.inset, x = (i.r - i.l) / 2, y = i.b / 2;
     if (!now && Math.abs(x - i.x) + Math.abs(y - i.y) < 0.3) return;
@@ -176,6 +198,7 @@ export class Stage {
     this.globe.setPlaces(s.places, s.provider.at);
     const satLive = this.satTest || isSatelliteOrg(s.provider?.name) || s.apps.some(a => a.hosts?.some(h => isSatelliteOrg(h.org)));
     this.globe.setSatelliteTraffic(satLive);
+    if (this.laptop.adapter) this.net.plugged.z = SPOTS[this.laptop.adapter][1];
     this.net.set(s.net);
     this.back.u.uWarm.value += (Math.max(0, s.cpu.total / 100 - 0.5) * 2 - this.back.u.uWarm.value) * 0.3;
     this.stars.sync(s.stars);
@@ -210,6 +233,7 @@ export class Stage {
       add(`${a.id}|i`, { ...app, part: 'pad', kind: 'input', rate: a.fg && s.input ? 7 : 0, power: 0.45, dir: 1, v: 1 });
     }
     for (const k of this.streams.keys()) if (!keep.has(k)) { this.streams.delete(k); this.routes.close(k, this.clock); }
+    this.setEnergy(s);
     this.threads.set(s, flowRate); // everything that goes to the internet has its own lines
     this.measure();
 
@@ -217,6 +241,51 @@ export class Stage {
     const used = new Map();
     this.captions = [...this.streams.values(), ...this.threads.captions].filter(st => st.power > 0.07).sort((x, y) => y.power - x.power)
       .filter(st => { const n = used.get(st.app) ?? 0; used.set(st.app, n + 1); return n < 1; }).slice(0, 6);
+  }
+
+  // Energy flows from the battery, or from the socket of the charger, to the programs. The rest goes to the screen.
+  setEnergy(s) {
+    const e = MAC ? s.energy : null, keep = new Set();
+    this.source = e ? [e.source, 'mains', 'magsafe', 'usb1'].find(id => PLACE[id]) : null;
+    if (e) {
+      const of = new Map(e.apps.map(a => [a.id, a.watts]));
+      for (const [id, watts, lane] of [...s.apps.map(a => [a.id, of.get(a.id) ?? 0, a.slot - 4]), [REST, e.rest, 0]]) {
+        if (watts < 0.02) continue;
+        const key = `${this.source}|e:${id}`, old = this.energy.get(key);
+        keep.add(key);
+        this.energy.set(key, { app: id, lane, watts, thick: old?.thick ?? 0, acc: old?.acc ?? Math.random() });
+      }
+    }
+    for (const k of this.energy.keys()) if (!keep.has(k)) { this.energy.delete(k); this.routes.close(k, this.clock); }
+  }
+
+  drawEnergy(pt, dt, selected) {
+    const S = STYLE[this.mode], m = this.mode, from = PLACE[this.source], y = m === 'circuit' ? 0.15 : -0.16, speed = S.speed * 0.6;
+    for (const [key, e] of this.energy) {
+      const rest = e.app === REST, orb = rest ? null : this.orbs.map.get(e.app);
+      if (!rest && (!orb?.place || orb.leaving)) continue;
+      const r = rest ? this.road(key, '', () => this.wayToScreen(from.p)) : this.road(key, `${m}${orb.moved}`, () => trip(m, from, orb.place));
+      if (!r) continue;
+      this.shade(r, selected && selected !== e.app ? 0.22 : 1, dt);
+      e.thick += (thick(e.watts) - e.thick) * Math.min(1, dt * 3);
+      const x = e.lane * 0.045;
+      this.pipes.add(r.row, e.thick, 0.55 * this.intro, speed, GLOW.energy, GLOW.energy, 2, 0, x, rest ? 0 : y);
+      e.acc += dt * this.intro * (this.chill ? 0.55 : 1) * Math.min(3, 0.35 + 0.8 * Math.sqrt(e.watts));
+      for (; e.acc >= 1; e.acc--) this.flow.kinds.energy.spawn(r.row, GLOW.energy, pt, r.len / speed, 0.055 + e.thick * 0.9, Math.random(), x, rest ? 0 : y, 0, 0);
+    }
+  }
+  wayToScreen(p) {
+    const box = this.laptop.box, to = box ? box.position.clone().add(V(-0.5, 0.45, 0.3)) : V(-LID.w / 2 + 0.73, LID.y + 0.45, LID.z - 0.06); // a mini and a Studio do not feed their screen
+    return bezier(p.clone(), V(-3.35, 1.05, p.z - 0.5), V(-3.35, 1.05, -1.5), to);
+  }
+  energyPoint(id) {
+    if (id === 'battery') return SPOTS.battery ? this.tmp.set(0, Y + 0.05, SPOTS.battery[1] - 0.1) : null;
+    if (id === 'system') return SPOTS.pmic ? this.tmp.set(SPOTS.pmic[0], Y + 0.2, SPOTS.pmic[1]) : null;
+    const p = PLACE[this.source]?.p;
+    if (!p) return null;
+    if (id === 'charger') return this.source === 'battery' ? null : this.tmp.copy(p).add(V(0, 0.2, 0));
+    const r = this.routes.rows.get(`${this.source}|e:${REST}`);
+    return r ? this.routes.at(r, 0.62, this.tmp) : null;
   }
 
   // How busy every branch is: the strongest stream decides its colour.
@@ -242,9 +311,18 @@ export class Stage {
   }
 
   // Another animation: every road bends from its old shape into the new one.
+  setFinish(id) { this.laptop.setFinish?.(id); }
+  setName(text) { this.laptop.setName?.(text); } // on the back of the Mac
   setMode(mode) {
     if (!MODES.includes(mode) || mode === this.mode) return;
     this.mode = mode;
+    const c = this.controls, y = (this.flight?.p1 ?? this.camera.position).y;
+    c.floor = mode === 'galaxy' ? null : LOW; // among the stars there is no floor
+    if (c.floor !== null && y < LOW) { // the floor comes back: the camera rises above it
+      const at = c.target.clone().setY(Math.max(0.5, c.target.y)), s = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(c.target));
+      s.phi = Math.min(s.phi, 1.3);
+      this.fly(at.clone().add(V(0, 0, 0).setFromSpherical(s)), at);
+    }
     for (const r of this.routes.rows.values()) this.routes.freeze(r);
     this.morph = 0;
   }
@@ -325,16 +403,9 @@ export class Stage {
     this.routes.meta(r);
   }
 
-  syncControlsClean() {
-    const c = this.controls, was = c.enableDamping;
-    c.enableDamping = false;
-    c.update();
-    c.enableDamping = was;
-  }
-
   // ------------------------------------------------------------------ camera
-  fly(pos, at, dur = 1.25) { this.flight = { t: 0, dur, p0: this.camera.position.clone(), a0: this.controls.target.clone(), p1: pos.clone(), a1: at.clone() }; }
-  home() { this.globe.hold = false; this.free = false; this.sway = 0; this.fly(HOME.pos.clone().multiplyScalar(Math.max(1, 1.72 / this.camera.aspect)), HOME.at); }
+  fly(pos, at, dur = 1.25) { this.glide.stop(); this.flight = { t: 0, dur, p0: this.camera.position.clone(), s0: new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target)), s1: new THREE.Spherical().setFromVector3(pos.clone().sub(at)), a0: this.controls.target.clone(), p1: pos.clone(), a1: at.clone() }; }
+  home(dur) { const v = this.controls.home ?? HOME; this.globe.hold = false; this.free = false; this.sway = 0; this.fly(v.pos, v.at, dur); }
 
   // Fly up to a thing; after that, dragging circles around it.
   focus(sel) {
@@ -367,7 +438,7 @@ export class Stage {
       dir = V(Math.sign(at.x) * 0.45, 0.32, Math.max(0.5, at.z * 0.15) + 0.5);
     } else if (sel.id === 'router') { at = ROUTER.clone().setY(1.3); dist = 6.5; dir = V(0.35, 0.40, 1); }
     else if (sel.id === 'provider') { at = this.threads.world.at.clone(); dist = 8; dir = this.threads.world.n.clone().multiplyScalar(0.8).add(V(0.15, 0.25, 0.9)); }
-    else if (sel.id === 'cable') { at = V(4.9, 0.3, -1.1); dist = 10.5; dir = V(1, 0.55, 0.3); } // from outside, so no figure stands in front
+    else if (sel.id === 'cable') { at = MAC ? V(-4.4, 0.3, -3) : V(4.9, 0.3, -1.1); dist = 10.5; dir = V(MAC ? -1 : 1, 0.55, 0.3); } // from outside, so no figure stands in front
     else if (PARTS[sel.id]) { at = PARTS[sel.id].clone(); dist = sel.id === 'net' ? 6 : 5; dir = V(at.x * 0.12, 0.85, 1); }
     else return;
     this.free = true;
@@ -391,24 +462,38 @@ export class Stage {
     this.fly(pos, at, 1.8);
   }
 
+  // The scene goes with a hand that moved by this many pixels.
+  carry(dx, dy, slide) {
+    const c = this.controls, k = 2 * Math.PI * c.rotateSpeed / this.h;
+    if (slide) c._pan(dx, dy);
+    else { c._rotateLeft(dx * k); c._rotateUp(dy * k); }
+  }
+  // Two fingers on a trackpad. A slide by fingers is a little slower than one by the mouse, which holds on to a point of the scene.
+  swipe(dx, dy, slide) {
+    this.controls.dispatchEvent({ type: 'start' });
+    const k = slide ? -0.8 : -1;
+    this.carry(dx * k, dy * k, slide);
+  }
+
   steer(dt) {
     const c = this.controls, cam = this.camera;
+    const low = () => { if (c.floor !== null && cam.position.y < LOW) cam.position.y = LOW; };
     if (this.keys.size) {
       const k = n => (this.keys.has(n) ? 1 : 0), speed = dt * Math.max(2.5, cam.position.distanceTo(c.target) * 0.7);
       const f = this.side.copy(c.target).sub(cam.position).setY(0).normalize(), r = this.tmp.copy(f).cross(UP);
       const move = V(0, 0, 0).addScaledVector(f, k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown')).addScaledVector(r, k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft')).addScaledVector(UP, k('KeyE') - k('KeyQ'));
-      if (move.lengthSq()) { move.multiplyScalar(speed); cam.position.add(move); c.target.add(move); this.flight = null; this.free = true; this.syncControlsClean(); }
+      if (move.lengthSq()) { move.multiplyScalar(speed); move.y = -c.down(-move.y); cam.position.add(move); c.target.add(move); this.flight = null; this.free = true; c.update(); }
     }
     if (this.flight) {
       const f = this.flight;
       f.t = Math.min(1, f.t + dt / f.dur);
       const u = f.t, e = u * u * u * (u * (u * 6 - 15) + 10);
-      cam.position.lerpVectors(f.p0, f.p1, e);
-      c.target.lerpVectors(f.a0, f.a1, e);
-      c.target.clampLength(0, 45);
-      if (cam.position.y < 0.25) cam.position.y = 0.25;
+      const turn = (f.s1.theta - f.s0.theta) % (2 * Math.PI), mix = k => f.s0[k] + (f.s1[k] - f.s0[k]) * e; // around the scene, by the shorter way, and never through it
+      c.target.lerpVectors(f.a0, f.a1, e).clampLength(0, 45);
+      cam.position.setFromSphericalCoords(mix('radius'), mix('phi'), f.s0.theta + (Math.abs(turn) > Math.PI ? turn - Math.sign(turn) * 2 * Math.PI : turn) * e).add(c.target);
+      if (f.p0.y >= LOW) low();
       cam.lookAt(c.target);
-      if (f.t === 1) { this.flight = null; this.syncControlsClean(); }
+      if (f.t === 1) { this.flight = null; c.update(); }
       cam.updateMatrixWorld();
       return;
     }
@@ -417,9 +502,11 @@ export class Stage {
       this.sway = was + dt;
       cam.position.sub(c.target).applyAxisAngle(UP, angle(this.sway) - angle(was)).add(c.target);
     }
+    const on = this.glide.step(dt);
+    if (on) this.carry(on[0], on[1], this.gliding);
     c.target.clampLength(0, 45);
     c.update(dt);
-    if (cam.position.y < 0.25) cam.position.y = 0.25; // never below the floor
+    low();
     cam.updateMatrixWorld();
   }
 
@@ -431,14 +518,15 @@ export class Stage {
     if (t - this.pEpoch > 900) { this.flow.rebase(t - this.pEpoch); this.threads.rebase(t - this.pEpoch); this.pEpoch = t; this.fires.life.array.fill(-1e6); this.fires.life.needsUpdate = true; }
     const pt = t - this.pEpoch;
     this.intro = Math.min(1, this.intro + dt / 2.4);
-    this.grade.uniforms.uIn.value = Math.min(1, this.intro * 1.6);
-    this.grade.uniforms.uTime.value = t % 10;
+    this.picture.u.uIn.value = Math.min(1, this.intro * 1.6);
+    this.picture.u.uTime.value = t % 10;
     this.reframe(false);
     this.steer(dt);
 
     const b = this.back.u;
     b.uTime.value = t; b.uBeat.value = this.phase % 1; b.uLoad.value = load;
     this.laptop.update(t, dt, this.phase);
+    this.laptop.see?.(this.camera.position);
     this.globe.update(t, dt, this.threads.ways.zoom, this.camera);
     this.gpuStress.run(this.renderer, dt);
     this.routes.globe.copy(this.globe.spin.matrixWorld);
@@ -465,6 +553,7 @@ export class Stage {
     }
     this.drawPipes(dt, selected);
     this.threads.frame(t, pt, dt, STYLE[this.mode], selected);
+    if (this.source) this.drawEnergy(pt, dt, selected);
     this.pipes.end();
     for (const st of this.streams.values()) {
       const orb = this.orbs.map.get(st.app);
@@ -477,16 +566,26 @@ export class Stage {
     }
     this.pipes.u.uTime.value = this.disc.u.uTime.value = t;
     this.flow.u.uTime.value = this.fires.u.uTime.value = pt;
-    this.flow.flush();
-    this.composer.render(dt);
+    this.flow.flush(pt);
+    this.picture.render(dt);
   }
 
   // ------------------------------------------------------------------ pointing and labels
+  // How far away the bottom of the laptop is for a look from below. It hides everything inside.
+  bottom(o, d) {
+    const far = o.y < 0 && d.y > 0 ? (0.05 - o.y) / d.y : Infinity;
+    return Math.abs(o.x + d.x * far) < W / 2 + 0.1 && Math.abs(o.z + d.z * far) < D / 2 + 0.1 ? far : Infinity;
+  }
   pick(x, y) {
     this.ray.setFromCamera(new THREE.Vector2(x / this.w * 2 - 1, 1 - y / this.h * 2), this.camera);
     const balls = [...this.orbs.map.values()].filter(o => !o.leaving).map(o => o.ball);
-    const hit = this.ray.intersectObjects([...balls, ...(this.globe.pickables ?? []), ...this.hit, this.laptop.panel, this.net.routerHit, this.globe.body], false)[0];
+    const hit = this.ray.intersectObjects([...balls, ...(this.globe.pickables ?? []), ...(MAC && this.net.cable.present < 0.5 ? this.hit.filter(m => m !== this.cableHit) : this.hit), this.laptop.panel, this.net.routerHit, this.globe.body], false)[0];
     const what = hit?.object.userData.pick, { origin: o, direction: d } = this.ray.ray, far = (Y - o.y) / d.y; // where the look meets the board
+    if (this.bottom(o, d) < (hit?.distance ?? 1e9)) return null;
+    if (MAC && (!what || what.type === 'bit' || what.type === 'part')) { // the lines to the shared memory run on the chip, a little higher
+      const top = far - 0.086 / -d.y, line = top > 0 && top < (hit?.distance ?? 1e9) + 0.6 && Pcb.near(o.x + d.x * top, o.z + d.z * top, 0.012, true);
+      if (line) return { type: 'bit', id: `line-${line}`, of: LINES[line] };
+    }
     if (far > 0 && far < (hit?.distance ?? Infinity)) {
       const bx = o.x + d.x * far, bz = o.z + d.z * far, line = Math.abs(bx) < W / 2 && Math.abs(bz) < D / 2 && Pcb.near(bx, bz);
       if (line) return { type: 'bit', id: `line-${line}`, of: LINES[line] };
@@ -504,6 +603,7 @@ export class Stage {
     const x = (v.x * 0.5 + 0.5) * this.w, y = (0.5 - v.y * 0.5) * this.h;
     const cam = this.camera.position, ray = this.lr ??= new THREE.Ray(), d = cam.distanceTo(p);
     ray.origin.copy(cam); ray.direction.copy(p).sub(cam).normalize();
+    if (this.bottom(cam, ray.direction) < d) return null;
     this.sph ??= new THREE.Sphere(GLOBE_POS, GLOBE_R * 0.99);
     const g = ray.intersectSphere(this.sph, this.tmp);
     if (g && g.distanceTo(cam) < d - (onGlobe ? 0.25 : 0.05)) return null;
@@ -516,7 +616,7 @@ export class Stage {
   }
 
   labelPoint(id, k = 0) { // where the name of a part floats; the long cable has several places for it
-    const at = { cpu: [0, 0.05, 0.97], ram: [0, 0.05, 0.86], gpu: [0, 0.05, 0.84], disk: [0, 0.05, 0.42], net: [0, 0.05, 0.78] }[id];
+    const at = { cpu: [0, 0.05, 0.97], ram: [0, 0.05, 0.86], gpu: [0, 0.05, 0.84], disk: [0, 0.05, 0.42], net: [0, 0.05, 0.78], ...(MAC ? NAMES : {}) }[id];
     this.lp ??= V(0, 0, 0);
     if (at) return this.lp.copy(PARTS[id]).add(this.tmp.set(...at));
     if (id === 'router') return this.lp.copy(ROUTER).setY(0.15).add(this.tmp.set(0.35, 0, 1.0));

@@ -2,19 +2,19 @@ import * as THREE from 'three';
 
 // The motherboard itself: where the parts sit, the copper lines that join them, and the light that runs along those lines.
 export const W = 6.4, D = 4.3, Y = 0.265; // size of the board, height of its surface
-const mid = (i, n) => i - (n - 1) / 2;
+export const mid = (i, n) => i - (n - 1) / 2;
 
 // x, z, width, depth of everything that is soldered or plugged in
-export const SPOTS = {
+export let SPOTS = {
   cpu: [0, -0.62, 1.7, 1.7], gpu: [1.72, -0.66, 0.66, 0.66], ram1: [-2.16, -1.15, 1.86, 0.62], ram2: [-2.16, -0.29, 1.86, 0.62], ssd: [-1.72, 1.18, 2.3, 0.72],
   chipset: [0.12, 0.74, 0.5, 0.5], wifi: [1.63, 1.28, 0.94, 0.9], lan: [2.32, 0.46, 0.3, 0.3], magnet: [2.86, 0.72, 0.34, 0.42], port: [3.1, 1.28, 0.36, 0.42], fan: [2.66, -0.74, 0.98, 0.98],
   coin: [-2.72, 0.42, 0.46, 0.46], audio: [-2.06, 0.42, 0.26, 0.26], bios: [-1.42, 0.42, 0.24, 0.2], pad: [0.15, 1.62, 1.2, 0.7], battery: [-1.83, 1.88, 2.5, 0.42], vrm: [0, -1.68, 1.5, 0.34], fins: [2.62, -1.84, 1.0, 0.44],
 };
-export const SCREWS = [[-3.05, -2.0], [3.05, -2.0], [-3.05, 1.98], [3.05, 1.98], [0.98, 0.2], [-0.98, 0.2]];
-export const VRAM = [-0.3, 0, 0.3].flatMap(dx => [[1.72 + dx, -1.3], [1.72 + dx, -0.02]]);
+export let SCREWS = [[-3.05, -2.0], [3.05, -2.0], [-3.05, 1.98], [3.05, 1.98], [0.98, 0.2], [-0.98, 0.2]];
+export let VRAM = [-0.3, 0, 0.3].flatMap(dx => [[1.72 + dx, -1.3], [1.72 + dx, -0.02]]);
 
 // Lines that run side by side and turn together at 45 degrees. off(i): the place of line i across the bundle.
-function bundle(path, n, pitch, off = i => mid(i, n) * pitch) {
+export function bundle(path, n, pitch, off = i => mid(i, n) * pitch) {
   const side = path.map((p, i) => mitre(path, i));
   return Array.from({ length: n }, (_, i) => path.map((p, k) => [p[0] + side[k][0] * off(i), p[1] + side[k][1] * off(i)]));
 }
@@ -26,8 +26,8 @@ function mitre(p, i) {
 }
 
 // Every connection. dirs: which way the light runs on each line; w: width of the copper.
-const pairs = n => i => mid(i >> 1, n) * 0.058 + (i % 2 ? 0.010 : -0.010); // fast lines go in pairs
-export const BUSES = [];
+export const pairs = n => i => mid(i >> 1, n) * 0.058 + (i % 2 ? 0.010 : -0.010); // fast lines go in pairs
+export let BUSES = [];
 const bus = (id, lines, dirs, w = 0.012, down = '') => BUSES.push({ id, lines, dirs: lines.map((_, i) => dirs(i)), w, down }); // down: at which end it dives to another layer
 {
   // memory: eight lines to each module, through the corridor between them, turning off one after another
@@ -57,26 +57,36 @@ const bus = (id, lines, dirs, w = 0.012, down = '') => BUSES.push({ id, lines, d
 
 // ------------------------------------------------------------------ the picture printed on the board
 const PX = 330, CW = Math.round(W * PX), CH = Math.round(D * PX);
-const LABELS = [['CPU', 0.42, 0.33], ['MEM A', -3.02, -1.61], ['MEM B', -2.42, 0.235], ['PCIe', 0.93, -0.28], ['SSD', -0.86, 1.61], ['M.2 WLAN', 1.17, 1.83], ['PCH', 0.27, 1.12], ['RTC', -3.02, 0.72], ['LAN', 2.2, 0.27], ['GPU', 1.4, 0.24], ['FAN', 2.2, -0.17], ['DC IN', -2.9, -1.98], ['PC PULSE  REV 3.2', 1.3, 2.06]];
+let LABELS = [['CPU', 0.42, 0.33], ['MEM A', -3.02, -1.61], ['MEM B', -2.42, 0.235], ['PCIe', 0.93, -0.28], ['SSD', -0.86, 1.61], ['M.2 WLAN', 1.17, 1.83], ['PCH', 0.27, 1.12], ['RTC', -3.02, 0.72], ['LAN', 2.2, 0.27], ['GPU', 1.4, 0.24], ['FAN', 2.2, -0.17], ['DC IN', -2.9, -1.98], ['PC PULSE  REV 3.2', 1.3, 2.06]];
+// What else differs from board to board: colours, areas of copper, which parts have small lines, contacts and printed corners.
+const CHIPS = ['cpu', 'gpu', 'chipset', 'lan', 'audio', 'bios', 'wifi', 'ssd', 'ram1', 'ram2'];
+let LOOK = {
+  lacquer: ['#0d3338', '#0a272d', '#071c22'], fibre: 'rgb(120 220 220 / .035)', line: '#2f9a94', wide: '#2b7a72', thin: ['#1f6d6c', '#1a5f60'], front: D / 2,
+  pour: [[0, -1.64, 1.9, 0.62, '#12444a'], [2.62, -0.9, 1.1, 2.2, '#0e3b42'], [-1.8, 1.86, 2.6, 0.46, '#0e3b42'], [-2.2, 0.42, 1.9, 0.56, '#0d363d'], [1.72, -0.66, 1.24, 1.66, '#0f3f46'], [1.95, 0.46, 2.3, 0.46, '#0d383f']],
+  fan: [...CHIPS, 'magnet', 'fan', 'coin'], contacts: [['chipset', 14], ['lan', 9], ['audio', 8], ['gpu', 18]], corners: [...CHIPS, 'coin', 'magnet'], flat: ['pad'],
+};
+// Another computer has another board (scene/m3.js). To be called before anything is built.
+export function useBoard(b) { SPOTS = b.SPOTS; SCREWS = b.SCREWS; VRAM = b.VRAM; BUSES = b.BUSES; LABELS = b.LABELS; LOOK = b.LOOK; }
+
 function paint() {
   const make = () => { const c = document.createElement('canvas'); c.width = CW; c.height = CH; return [c, c.getContext('2d')]; };
   const [color, a] = make(), [rough, r] = make(), [bump, b] = make(); // rough: green = roughness, blue = metal
   let seed = 11;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, X = x => (x / W + 0.5) * CW, Z = z => (z / D + 0.5) * CH;
   const g = a.createRadialGradient(CW / 2, CH * 0.38, 0, CW / 2, CH * 0.38, CW * 0.62);
-  g.addColorStop(0, '#0d3338'); g.addColorStop(0.5, '#0a272d'); g.addColorStop(1, '#071c22');
+  LOOK.lacquer.forEach((c, i) => g.addColorStop(i / 2, c));
   a.fillStyle = g; a.fillRect(0, 0, CW, CH);
   r.fillStyle = 'rgb(0 118 40)'; r.fillRect(0, 0, CW, CH);
   b.fillStyle = '#606060'; b.fillRect(0, 0, CW, CH);
-  for (const [c, s] of [[a, 'rgb(120 220 220 / .035)'], [b, 'rgb(255 255 255 / .05)']]) { c.fillStyle = s; for (let i = 0; i < 9000; i++) c.fillRect(rnd() * CW, rnd() * CH, 1.5, 1.5); } // the weave of the glass fibre
+  for (const [c, s] of [[a, LOOK.fibre], [b, 'rgb(255 255 255 / .05)']]) { c.fillStyle = s; for (let i = 0; i < 9000; i++) c.fillRect(rnd() * CW, rnd() * CH, 1.5, 1.5); } // the weave of the glass fibre
 
   // solid copper under the green lacquer
   const pour = (x, z, w, d, tone) => { a.fillStyle = tone; b.fillStyle = 'rgb(255 255 255 / .10)'; for (const c of [a, b]) { c.beginPath(); c.roundRect(X(x - w / 2), Z(z - d / 2), w * PX, d * PX, 14); c.fill(); } };
-  pour(0, -1.64, 1.9, 0.62, '#12444a'); pour(2.62, -0.9, 1.1, 2.2, '#0e3b42'); pour(-1.8, 1.86, 2.6, 0.46, '#0e3b42'); pour(-2.2, 0.42, 1.9, 0.56, '#0d363d'); pour(1.72, -0.66, 1.24, 1.66, '#0f3f46'); pour(1.95, 0.46, 2.3, 0.46, '#0d383f');
+  for (const p of LOOK.pour) pour(...p);
 
   // an occupancy grid keeps the small lines apart from the big ones and from each other
   const S = 0.028, GW = Math.ceil(W / S), GH = Math.ceil(D / S), busy = new Uint8Array(GW * GH), at = (x, z) => Math.floor((x + W / 2) / S) + Math.floor((z + D / 2) / S) * GW;
-  const inside = (x, z) => Math.abs(x) < W / 2 - 0.09 && Math.abs(z) < D / 2 - 0.09;
+  const inside = (x, z) => Math.abs(x) < W / 2 - 0.09 && z > 0.09 - D / 2 && z < LOOK.front - 0.09;
   const mark = (x, z, v) => { for (const [i, j] of [[0, 0], [S * 0.6, 0], [0, S * 0.6]]) if (inside(x + i, z + j)) busy[at(x + i, z + j)] = v; };
   const line = (p, w, tone, high) => {
     for (const [c, s, k] of [[b, high, 1.5], [a, tone, 1]]) { c.strokeStyle = s; c.lineWidth = Math.max(1.6, w * PX * k); c.lineJoin = c.lineCap = 'round'; c.beginPath(); p.forEach(([x, z], i) => (i ? c.lineTo(X(x), Z(z)) : c.moveTo(X(x), Z(z)))); c.stroke(); }
@@ -88,8 +98,8 @@ function paint() {
   };
   const bar = (x, z, w, d) => { a.fillStyle = '#d2a24a'; r.fillStyle = 'rgb(0 75 255)'; b.fillStyle = '#b0b0b0'; for (const c of [a, r, b]) c.fillRect(X(x - w / 2), Z(z - d / 2), w * PX, d * PX); };
 
-  for (const { lines, w } of BUSES) for (const p of lines) {
-    line(p, w, w > 0.03 ? '#2b7a72' : '#2f9a94', '#9a9a9a');
+  for (const { lines, w, up } of BUSES) for (const p of up ? [] : lines) {
+    line(p, w, w > 0.03 ? LOOK.wide : LOOK.line, '#9a9a9a');
     for (let i = 1; i < p.length; i++) { const n = Math.ceil(Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]) / (S * 0.6)); for (let k = 0; k <= n; k++) { const x = p[i - 1][0] + (p[i][0] - p[i - 1][0]) * k / n, z = p[i - 1][1] + (p[i][1] - p[i - 1][1]) * k / n; for (const o of [-S, 0, S]) { mark(x + o, z, 1); mark(x, z + o, 1); } } }
   }
   for (const { lines, down } of BUSES) if (down) for (const p of lines) gold(...(down === 'end' ? p.at(-1) : p[0]), 0.013, true);
@@ -117,18 +127,18 @@ function paint() {
       gold(px, pz, 0.014, true);
     }
   };
-  for (const id of ['cpu', 'gpu', 'chipset', 'lan', 'audio', 'bios', 'wifi', 'ssd', 'ram1', 'ram2', 'magnet', 'fan', 'coin']) {
+  for (const id of LOOK.fan) {
     const [x, z, w, d] = SPOTS[id];
     for (let e = 0; e < 4; e++) for (let k = 0, n = Math.max(1, Math.round((e % 2 ? d : w) / 0.42)); k < n; k++) {
       const o = mid(k, n) * 0.42 + (rnd() - 0.5) * 0.08, s = e < 2 ? 1 : -1, long = Math.round(9 + rnd() * 30);
-      if (e % 2) fan(x + s * (w / 2 + 0.01), z + o, s > 0 ? 0 : 4, 3 + Math.floor(rnd() * 5), long, '#1f6d6c'); else fan(x + o, z + s * (d / 2 + 0.01), s > 0 ? 2 : 6, 3 + Math.floor(rnd() * 5), long, '#1f6d6c');
+      if (e % 2) fan(x + s * (w / 2 + 0.01), z + o, s > 0 ? 0 : 4, 3 + Math.floor(rnd() * 5), long, LOOK.thin[0]); else fan(x + o, z + s * (d / 2 + 0.01), s > 0 ? 2 : 6, 3 + Math.floor(rnd() * 5), long, LOOK.thin[0]);
     }
   }
-  for (let i = 0; i < 260; i++) fan((rnd() - 0.5) * W, (rnd() - 0.5) * D, Math.floor(rnd() * 8), 2 + Math.floor(rnd() * 5), Math.round(8 + rnd() * 34), '#1a5f60');
+  for (let i = 0; i < 260; i++) fan((rnd() - 0.5) * W, (rnd() - 0.5) * D, Math.floor(rnd() * 8), 2 + Math.floor(rnd() * 5), Math.round(8 + rnd() * 34), LOOK.thin[1]);
   for (let i = 0; i < 420; i++) { const x = (rnd() - 0.5) * (W - 0.3), z = (rnd() - 0.5) * (D - 0.3); if (!busy[at(x, z)]) gold(x, z, 0.007 + rnd() * 0.006, true); }
 
   // contacts under the parts, holes for the screws, the golden rim
-  for (const [id, n] of [['chipset', 14], ['lan', 9], ['audio', 8], ['gpu', 18]]) { const [x, z, w, d] = SPOTS[id]; for (let i = 0; i < n; i++) for (const s of [-1, 1]) { bar(x + s * (w / 2 + 0.018), z + mid(i, n) * d / n * 0.96, 0.05, d / n * 0.5); bar(x + mid(i, n) * w / n * 0.96, z + s * (d / 2 + 0.018), w / n * 0.5, 0.05); } }
+  for (const [id, n] of LOOK.contacts) { const [x, z, w, d] = SPOTS[id]; for (let i = 0; i < n; i++) for (const s of [-1, 1]) { bar(x + s * (w / 2 + 0.018), z + mid(i, n) * d / n * 0.96, 0.05, d / n * 0.5); bar(x + mid(i, n) * w / n * 0.96, z + s * (d / 2 + 0.018), w / n * 0.5, 0.05); } }
   for (const [x, z] of SCREWS) gold(x, z, 0.075, true);
   a.strokeStyle = '#a9823c'; r.strokeStyle = 'rgb(0 90 255)';
   for (const c of [a, r]) { c.lineWidth = 7; c.strokeRect(3, 3, CW - 6, CH - 6); }
@@ -138,13 +148,15 @@ function paint() {
   a.textBaseline = 'alphabetic';
   for (const [t, x, z] of LABELS) a.fillText(t, X(x), Z(z));
   a.lineWidth = 1.8;
-  for (const id of ['cpu', 'gpu', 'chipset', 'lan', 'audio', 'bios', 'wifi', 'ssd', 'ram1', 'ram2', 'coin', 'magnet']) {
+  for (const id of LOOK.corners) {
     const [x, z, w, d] = SPOTS[id], e = 0.05, l = Math.min(w, d) * 0.22;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const cx = X(x + sx * (w / 2 + e)), cz = Z(z + sz * (d / 2 + e)); a.beginPath(); a.moveTo(cx - sx * l * PX, cz); a.lineTo(cx, cz); a.lineTo(cx, cz - sz * l * PX); a.stroke(); }
   }
   // soft shadows where the parts stand
-  for (const [id, [x, z, w, d]] of Object.entries(SPOTS)) { if (id === 'pad') continue; a.save(); a.shadowColor = 'rgb(0 0 0 / .9)'; a.shadowBlur = 0.09 * PX; a.fillStyle = 'rgb(0 6 8 / .85)'; a.beginPath(); a.roundRect(X(x - w / 2 + 0.02), Z(z - d / 2 + 0.02), (w - 0.04) * PX, (d - 0.04) * PX, 6); a.fill(); a.restore(); }
+  for (const [id, [x, z, w, d]] of Object.entries(SPOTS)) { if (LOOK.flat.includes(id)) continue; a.save(); a.shadowColor = 'rgb(0 0 0 / .9)'; a.shadowBlur = 0.09 * PX; a.fillStyle = 'rgb(0 6 8 / .85)'; a.beginPath(); a.roundRect(X(x - w / 2 + 0.02), Z(z - d / 2 + 0.02), (w - 0.04) * PX, (d - 0.04) * PX, 6); a.fill(); a.restore(); }
   for (const [x, z] of VRAM) { a.save(); a.shadowColor = '#000'; a.shadowBlur = 0.05 * PX; a.fillStyle = 'rgb(0 6 8 / .8)'; a.fillRect(X(x - 0.12), Z(z - 0.09), 0.24 * PX, 0.18 * PX); a.restore(); }
+
+  LOOK.finish?.({ a, r, b, X, Z, PX, CW, CH });
 
   const tex = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   const t = { map: tex(color, true), rough: tex(rough), bump: tex(bump) };
@@ -169,7 +181,7 @@ export class Pcb {
     const pos = [], lane = [], info = [], idx = [];
     let seed = 5;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (const { id, lines, dirs, w } of BUSES) lines.forEach((line, k) => {
+    for (const { id, lines, dirs, w, up = 0 } of BUSES) lines.forEach((line, k) => {
       const back = dirs[k] < 0 ? 1 : 0, p = back ? line.concat().reverse() : line, wide = Math.max(0.022, w * 1.5 + 0.012), phase = rnd() * 7, slot = ids.indexOf(id) * 2 + back;
       let len = 0;
       const total = p.reduce((v, q, i) => v + (i ? Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), 0);
@@ -177,7 +189,7 @@ export class Pcb {
         const prev = p[Math.max(0, i - 1)], m = mitre(p, i);
         if (i) len += Math.hypot(q[0] - prev[0], q[1] - prev[1]);
         const at = pos.length / 3;
-        for (const side of [-1, 1]) { pos.push(q[0] + m[0] * wide * side, Y + 0.004, q[1] + m[1] * wide * side); lane.push(len, side, total); info.push(slot, phase, w / wide); }
+        for (const side of [-1, 1]) { pos.push(q[0] + m[0] * wide * side, Y + 0.004 + up, q[1] + m[1] * wide * side); lane.push(len, side, total); info.push(slot, phase, w / wide); }
         if (i) idx.push(at - 2, at, at - 1, at - 1, at, at + 1);
       });
     });
@@ -205,9 +217,9 @@ export class Pcb {
   }
 
   // which connection lies under a point of the board
-  static near(x, z, reach = 0.035) {
+  static near(x, z, reach = 0.035, raised = false) {
     let best = null;
-    for (const { id, lines, w } of BUSES) for (const p of lines) for (let i = 1; i < p.length; i++) {
+    for (const { id, lines, w, up } of BUSES) if (!up === !raised) for (const p of lines) for (let i = 1; i < p.length; i++) {
       const [ax, az] = p[i - 1], dx = p[i][0] - ax, dz = p[i][1] - az, k = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))), d = Math.hypot(x - ax - dx * k, z - az - dz * k) - w / 2;
       if (d < reach) { reach = d; best = id; }
     }

@@ -2,9 +2,9 @@ import { Color } from 'three';
 
 // What a moving particle means. Checked with a colour-blindness validator (all pairs, worst ΔE 12.8);
 // each one also has its own shape, so colour is never the only clue.
-export const HEX = { down: '#42acd2', up: '#df8c6f', read: '#58eec6', write: '#bb2d8c', cpu: '#f9cc21', gpu: '#6b55df', live: '#8f9f3a', ram: '#dbe6f7', input: '#ffd9c2' };
+export const HEX = { down: '#42acd2', up: '#df8c6f', read: '#58eec6', write: '#bb2d8c', cpu: '#f9cc21', gpu: '#6b55df', live: '#8f9f3a', ram: '#dbe6f7', input: '#ffd9c2', energy: '#f2460d' }; // energy: only on a Mac
 export const FLOWS = Object.keys(HEX);
-const GAIN = { down: 2.4, up: 1.25, read: 0.9, write: 1.9, cpu: 1.7, gpu: 2.1, live: 1.5, ram: 0.8, input: 0.95 };
+const GAIN = { down: 2.4, up: 1.25, read: 0.9, write: 1.9, cpu: 1.7, gpu: 2.1, live: 1.5, ram: 0.8, input: 0.95, energy: 1.6 };
 export const RGB = Object.fromEntries(Object.entries(HEX).map(([k, v]) => [k, new Color(v)]));
 export const GLOW = Object.fromEntries(FLOWS.map(k => [k, RGB[k].clone().multiplyScalar(GAIN[k])]));
 

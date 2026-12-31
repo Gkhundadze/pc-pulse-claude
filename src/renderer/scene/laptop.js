@@ -19,7 +19,7 @@ export const NIC = PARTS.net;
 export const PORT = new THREE.Vector3(W / 2 + 0.15, 0.2, NIC.z);
 
 // Small things that explain themselves when pointed at or clicked: height above the board, and the part/topic they map to
-export const BITS = {
+export let BITS = {
   chipset: [0.12, 'cpu'],
   coin: [0.14, null],
   audio: [0.10, null],
@@ -32,7 +32,9 @@ export const BITS = {
   lan: [0.10, 'net'],
   magnet: [0.16, 'net'],
 };
-export const LINES = { ram: 'ram', pcie: 'gpu', vram: 'gpu', ssd: 'disk', wifi: 'net', lan: 'net', power: 'cpu', dmi: 'cpu', touch: null, bios: null, sound: null, dc: null, charge: null };
+export let LINES = { ram: 'ram', pcie: 'gpu', vram: 'gpu', ssd: 'disk', wifi: 'net', lan: 'net', power: 'cpu', dmi: 'cpu', touch: null, bios: null, sound: null, dc: null, charge: null };
+// another computer has other parts (scene/m3.js)
+export function useParts(bits, lines) { BITS = bits; LINES = lines; }
 const lg = v => Math.min(1, Math.log10(1 + v / 1500) / 3.6), clamp = THREE.MathUtils.clamp;
 const short = name => (name ?? '').replace(/\((R|TM|C)\)|\d+th Gen|CPU|@.*$|NVIDIA|GeForce|Laptop GPU|Processor|\d+-Core|with Radeon.*$/gi, ' ').replace(/\s+/g, ' ').trim();
 
@@ -50,6 +52,8 @@ export class Laptop {
     this.lastScreenKey = '';
     this.iconImgs = new Map();
     this.highlightId = null;
+    this.title = 'LAPTOP · PULSE';
+    this.logo = '❖';
 
     const kit = this.kit = new Kit(env);
     this.pcb = new Pcb(env);
@@ -101,15 +105,19 @@ export class Laptop {
     this.highlightId = id || null;
   }
 
-  // Holographic 3D ring/box highlight on the motherboard whenever ANY big or micro part is hovered or selected!
-  buildHighlighter() {
-    const spotMap = {
+  // where each part lies, for the frame around it
+  spots() {
+    return {
       cpu: SPOTS.cpu, gpu: SPOTS.gpu, ram: [-2.16, -0.72, 1.92, 1.54], disk: SPOTS.ssd, ssd: SPOTS.ssd,
       net: SPOTS.wifi, wifi: SPOTS.wifi, chipset: SPOTS.chipset, coin: SPOTS.coin, audio: SPOTS.audio,
       bios: SPOTS.bios, vrm: SPOTS.vrm, battery: SPOTS.battery, pad: SPOTS.pad, fan: SPOTS.fan,
       fins: SPOTS.fins, lan: SPOTS.lan, magnet: SPOTS.magnet,
     };
-    this.spotMap = spotMap;
+  }
+
+  // Holographic 3D ring/box highlight on the motherboard whenever ANY big or micro part is hovered or selected!
+  buildHighlighter() {
+    this.spotMap = this.spots();
     this.haloU = { uTime: this.u.uTime, uAlpha: { value: 0 }, uSize: { value: new THREE.Vector2(1, 1) } };
     this.partHalo = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       uniforms: this.haloU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -215,25 +223,34 @@ export class Laptop {
     this.load = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
     this.load.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('aLoad', this.load);
-    this.coreMesh = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({
-      uniforms: { uTime: this.u.uTime, uC: { value: RGB.cpu }, uHeat: { value: 0 } },
-      vertexShader: /* glsl */`
-        attribute float aLoad; varying vec3 vN, vV; varying vec2 vY; varying float vLoad;
-        void main(){ vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.); vY = vec2(position.y, position.y * instanceMatrix[1][1]); vLoad = aLoad; vN = normal; vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: /* glsl */`
-        uniform float uTime, uHeat; uniform vec3 uC; varying vec3 vN, vV; varying vec2 vY; varying float vLoad;
-        void main(){ vec3 n = normalize(vN), v = normalize(vV); float f = pow(1. - max(0., dot(n, v)), 2.), up = smoothstep(.6, .95, n.y);
-          float ring = smoothstep(.75, 1., sin(vY.y * 130. - uTime * (1. + vLoad * 9.)) * .5 + .5), l = .5 + .5 * dot(n, normalize(vec3(-.4, .7, .6)));
-          vec3 col = mix(uC, vec3(1.15, .28, .12), uHeat * .65);
-          vec3 deep = vec3(.16, .055, .008), c = mix(deep, col, pow(vY.x, 1.6) * (.10 + vLoad * .90)) * (.55 + .6 * l);
-          c += col * (ring * (1. - up) * (.05 + vLoad * .5) + up * (.13 + vLoad * 1.4) + f * .16);
-          c += vec3(1.) * pow(max(0., dot(n, normalize(v + normalize(vec3(-.4, .8, .45))))), 60.) * .35;
-          gl_FragColor = vec4(c, 1.); }`,
-    }), n);
+    this.coreMesh = new THREE.InstancedMesh(g, this.columns(RGB.cpu), n);
     this.coreMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.coreMesh.frustumCulled = false;
     this.coreNow = new Float32Array(n);
     this.cpu.add(this.coreMesh);
+  }
+  // where column i of the processor stands when it is l busy
+  column(i, l, m) {
+    const { cols, rows, size } = this.grid;
+    m.makeScale(1, 0.05 + l * 0.75, 1).setPosition((i % cols - (cols - 1) / 2) * size, 0.004, (Math.floor(i / cols) - (rows - 1) / 2) * size);
+  }
+  // glowing columns: the attribute aLoad says how busy each one is
+  columns(color, deep = new THREE.Vector3(0.16, 0.055, 0.008)) {
+    return new THREE.ShaderMaterial({
+      uniforms: { uTime: this.u.uTime, uC: { value: color }, uDeep: { value: deep }, uHeat: { value: 0 } },
+      vertexShader: /* glsl */`
+        attribute float aLoad; varying vec3 vN, vV; varying vec2 vY; varying float vLoad;
+        void main(){ vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.); vY = vec2(position.y, position.y * instanceMatrix[1][1]); vLoad = aLoad; vN = normal; vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: /* glsl */`
+        uniform float uTime, uHeat; uniform vec3 uC, uDeep; varying vec3 vN, vV; varying vec2 vY; varying float vLoad;
+        void main(){ vec3 n = normalize(vN), v = normalize(vV); float f = pow(1. - max(0., dot(n, v)), 2.), up = smoothstep(.6, .95, n.y);
+          float ring = smoothstep(.75, 1., sin(vY.y * 130. - uTime * (1. + vLoad * 9.)) * .5 + .5), l = .5 + .5 * dot(n, normalize(vec3(-.4, .7, .6)));
+          vec3 col = mix(uC, vec3(1.15, .28, .12), uHeat * .65);
+          vec3 c = mix(uDeep, col, pow(vY.x, 1.6) * (.10 + vLoad * .90)) * (.55 + .6 * l);
+          c += col * (ring * (1. - up) * (.05 + vLoad * .5) + up * (.13 + vLoad * 1.4) + f * .16);
+          c += vec3(1.) * pow(max(0., dot(n, normalize(v + normalize(vec3(-.4, .8, .45))))), 60.) * .35;
+          gl_FragColor = vec4(c, 1.); }`,
+    });
   }
 
   buildRam(k) {
@@ -346,20 +363,7 @@ export class Laptop {
       k.can('gold', 0.036, 0.03, cx, y + 0.027, z - 0.35, 20); k.can('steel', 0.028, 0.02, cx, y + 0.055, z - 0.35, 20);
       k.tube(i ? 'white' : 'rubber', [[cx, y + 0.068, z - 0.35], [cx + 0.08, y + 0.075, z - 0.44], [cx + 0.26, y + 0.05, 0.71 + i * 0.03], [2.52, y + 0.03, 0.76 + i * 0.03], [2.62, y + 0.03, 0.62], [2.66, y + 0.03, 0.24 + i * 0.03], [2.9, y + 0.03, 0.02 + i * 0.03], [3.12 + i * 0.03, y + 0.03, -0.10], [3.145 + i * 0.022, y + 0.03, -0.5], [3.145 + i * 0.022, y + 0.03, -1.4], [3.13 + i * 0.022, y + 0.03, -2.0], [3.05 + i * 0.03, y + 0.06, -2.16]], 0.013, 1, 110);
     }
-    this.bars = [];
-    for (let i = 0; i < 4; i++) {
-      const h = 0.13 + i * 0.12, bx = 2.26 + i * 0.145;
-      k.can('dark', 0.055, 0.03, bx, Y, 1.30, 20); k.can('steel', 0.058, 0.008, bx, Y + 0.028, 1.30, 20);
-      const u = { uC: { value: new THREE.Color() }, uTime: this.u.uTime, uFlow: { value: 0 }, uH: { value: h } };
-      const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, h - 0.06, 6, 18).translate(0, h / 2, 0), new THREE.ShaderMaterial({
-        uniforms: u,
-        vertexShader: 'varying vec3 vN, vV; varying float vY; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vN = mat3(modelMatrix) * normal; vV = cameraPosition - w.xyz; vY = position.y; gl_Position = projectionMatrix * viewMatrix * w; }',
-        fragmentShader: 'uniform vec3 uC; uniform float uTime, uFlow, uH; varying vec3 vN, vV; varying float vY; void main(){ vec3 n = normalize(vN), v = normalize(vV); float c = max(0., dot(n, v)), run = pow(.5 + .5 * sin(vY * 34. - uTime * (2. + uFlow * 14.)), 6.); gl_FragColor = vec4(uC * (.30 + .75 * c * c + run * (.25 + uFlow)) + vec3(.8, .95, 1.) * pow(max(0., dot(n, normalize(v + normalize(vec3(-.4, .8, .45))))), 50.) * .5, 1.); }',
-      }));
-      m.position.set(bx, Y + 0.03, 1.30);
-      this.group.add(m);
-      this.bars.push(u);
-    }
+    this.signalBars(k, 2.26, 1.30);
     this.rxtx = [this.lamp(0.2, 0.035, 0.06, 2.36, Y + 0.025, 1.60), this.lamp(0.2, 0.035, 0.06, 2.62, Y + 0.025, 1.60)];
     for (const cx of [2.36, 2.62]) k.box('dark', 0.24, 0.02, 0.10, cx, Y, 1.60, 0.008);
 
@@ -368,6 +372,35 @@ export class Laptop {
     k.box('plastic', mw, 0.13, md, mx, Y + 0.01, mz, 0.016); for (let i = 0; i < 8; i++) for (const s of [-1, 1]) k.box('steel', 0.024, 0.016, 0.05, mx - mw / 2 + 0.05 + i * 0.034, Y, mz + s * (md / 2 + 0.015));
     this.print(0.26, 0.09, mx, Y + 0.1415, mz).set('1:1');
 
+    this.waves();
+
+    const px = PORT.x - 0.17, py = PORT.y - 0.09;
+    k.box('steel', 0.34, 0.03, 0.38, px, py + 0.19, PORT.z, 0.008); k.box('steel', 0.34, 0.22, 0.02, px, py, PORT.z - 0.18); k.box('steel', 0.34, 0.22, 0.02, px, py, PORT.z + 0.18); k.box('plastic', 0.30, 0.19, 0.34, px - 0.02, py, PORT.z);
+    k.box('rubber', 0.02, 0.12, 0.24, PORT.x - 0.022, py + 0.03, PORT.z);
+    for (let i = 0; i < 8; i++) k.box('gold', 0.03, 0.012, 0.012, PORT.x - 0.018, py + 0.125, PORT.z - 0.084 + i * 0.024);
+    this.portLeds = [-0.13, 0.13].map(o => this.lamp(0.03, 0.035, 0.055, PORT.x - 0.01, py + 0.17, PORT.z + o));
+  }
+
+  // four bars for the strength of the signal
+  signalBars(k, x0, z) {
+    this.bars = [];
+    for (let i = 0; i < 4; i++) {
+      const h = 0.13 + i * 0.12, bx = x0 + i * 0.145;
+      k.can('dark', 0.055, 0.03, bx, Y, z, 20); k.can('steel', 0.058, 0.008, bx, Y + 0.028, z, 20);
+      const u = { uC: { value: new THREE.Color() }, uTime: this.u.uTime, uFlow: { value: 0 }, uH: { value: h } };
+      const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, h - 0.06, 6, 18).translate(0, h / 2, 0), new THREE.ShaderMaterial({
+        uniforms: u,
+        vertexShader: 'varying vec3 vN, vV; varying float vY; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vN = mat3(modelMatrix) * normal; vV = cameraPosition - w.xyz; vY = position.y; gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: 'uniform vec3 uC; uniform float uTime, uFlow, uH; varying vec3 vN, vV; varying float vY; void main(){ vec3 n = normalize(vN), v = normalize(vV); float c = max(0., dot(n, v)), run = pow(.5 + .5 * sin(vY * 34. - uTime * (2. + uFlow * 14.)), 6.); gl_FragColor = vec4(uC * (.30 + .75 * c * c + run * (.25 + uFlow)) + vec3(.8, .95, 1.) * pow(max(0., dot(n, normalize(v + normalize(vec3(-.4, .8, .45))))), 50.) * .5, 1.); }',
+      }));
+      m.position.set(bx, Y + 0.03, z);
+      this.group.add(m);
+      this.bars.push(u);
+    }
+  }
+
+  // waves around the network card
+  waves() {
     this.nicU = { uTime: this.u.uTime, uDown: { value: 0 }, uUp: { value: 0 }, uCDown: { value: GLOW.down }, uCUp: { value: GLOW.up } };
     const rings = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 3.0).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       uniforms: this.nicU, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
@@ -381,12 +414,6 @@ export class Laptop {
     rings.position.set(NIC.x, 0.52, NIC.z);
     rings.renderOrder = 7;
     this.group.add(rings);
-
-    const px = PORT.x - 0.17, py = PORT.y - 0.09;
-    k.box('steel', 0.34, 0.03, 0.38, px, py + 0.19, PORT.z, 0.008); k.box('steel', 0.34, 0.22, 0.02, px, py, PORT.z - 0.18); k.box('steel', 0.34, 0.22, 0.02, px, py, PORT.z + 0.18); k.box('plastic', 0.30, 0.19, 0.34, px - 0.02, py, PORT.z);
-    k.box('rubber', 0.02, 0.12, 0.24, PORT.x - 0.022, py + 0.03, PORT.z);
-    for (let i = 0; i < 8; i++) k.box('gold', 0.03, 0.012, 0.012, PORT.x - 0.018, py + 0.125, PORT.z - 0.084 + i * 0.024);
-    this.portLeds = [-0.13, 0.13].map(o => this.lamp(0.03, 0.035, 0.055, PORT.x - 0.01, py + 0.17, PORT.z + o));
   }
 
   // Everything that keeps the big parts running — plus living SMD micro-indicators!
@@ -448,6 +475,11 @@ export class Laptop {
     this.cellsLit = Array.from({ length: 10 }, (_, i) => this.lamp(0.115, 0.014, 0.10, bx - 0.52 + i * 0.135 - 0.38, Y + 0.063, bz + 0.05, this.laptopOnly));
     this.batName = this.print(0.46, 0.20, bx + 0.90, Y + 0.0645, bz + 0.05, { opacity: 0.92 }, this.laptopOnly);
 
+    this.trackpad(tx, tz, tw, td, Y + 0.0195, this.laptopOnly);
+  }
+
+  // the glass under the fingers
+  trackpad(tx, tz, tw, td, y, group) {
     this.padU = { uTime: this.u.uTime, uOn: { value: 0 }, uC: { value: RGB.input } };
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(tw, td).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       uniforms: this.padU,
@@ -460,8 +492,8 @@ export class Laptop {
           vec3 v = normalize(vV); float sheen = pow(max(0., dot(reflect(-v, vec3(0., 1., 0.)), normalize(vec3(-.3, .7, -.65)))), 14.);
           gl_FragColor = vec4(vec3(.010, .020, .030) + vec3(.05, .09, .12) * dots * .5 + vec3(.14, .30, .38) * rim + vec3(.10, .14, .18) * sheen + uC * (wave * .5 + tip * .8) * uOn, 1.); }`,
     }));
-    pad.position.set(tx, Y + 0.0195, tz);
-    this.laptopOnly.add(pad);
+    pad.position.set(tx, y, tz);
+    group.add(pad);
   }
 
   buildCells() {
@@ -471,8 +503,6 @@ export class Laptop {
 
   buildCrumbs(k) {
     const list = [], solid = [...Object.values(SPOTS), ...VRAM.map(([x, z]) => [x, z, 0.3, 0.24]), ...SCREWS.map(([x, z]) => [x, z, 0.16, 0.16])];
-    let seed = 23;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, clear = (x, z, m = 0.04) => solid.every(([a, b, w, d]) => Math.abs(x - a) > w / 2 + m || Math.abs(z - b) > d / 2 + m);
     const row = (x, z, dx, dz, n, o) => { for (let i = 0; i < n; i++) { const p = { x: x + dx * (i - (n - 1) / 2), y: Y, z: z + dz * (i - (n - 1) / 2), ...o }; list.push(p); } };
     const [cx, cz] = SPOTS.cpu, cy = Y + 0.071;
     for (const s of [-1, 1]) { row(cx + s * 0.712, cz, 0, 0.085, 13, { y: cy, w: 0.05, turn: false }); row(cx, cz - 0.712, 0.085, 0, 13, { y: cy, w: 0.05, turn: true }); }
@@ -484,14 +514,20 @@ export class Laptop {
     for (const id of ['ram1', 'ram2']) { const [x, z] = SPOTS[id], edge = id === 'ram1' ? -1 : 1; row(x, z + edge * 0.245, 0.205, 0, 8, { y: Y + 0.078, w: 0.034, kind: 'res' }); }
     { const [x, z] = SPOTS.ssd; row(x + 0.20, z, 0, 0.07, 8, { y: Y + 0.08, w: 0.034 }); row(x + 0.65, z, 0, 0.06, 5, { y: Y + 0.08, w: 0.03, kind: 'res' }); }
     { const [x, z] = SPOTS.wifi; row(x - 0.36, z + 0.12, 0, 0.055, 9, { y: Y + 0.077, w: 0.03 }); row(x - 0.08, z - 0.33, 0.05, 0, 5, { y: Y + 0.077, w: 0.03, kind: 'res', turn: true }); }
-    for (let i = 0, made = 0; i < 4000 && made < 34; i++) {
+    this.strew(list, solid, 34);
+    this.group.add(k.crumbs(list));
+  }
+  // small parts wherever there is room for them
+  strew(list, solid, count) {
+    let seed = 23;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, clear = (x, z, m = 0.04) => solid.every(([a, b, w, d]) => Math.abs(x - a) > w / 2 + m || Math.abs(z - b) > d / 2 + m);
+    for (let i = 0, made = 0; i < 4000 && made < count; i++) {
       const x = (rnd() - 0.5) * (W - 0.5), z = (rnd() - 0.5) * (D - 0.4), n = 2 + Math.floor(rnd() * 4), along = rnd() < 0.5, kind = ['cap', 'cap', 'res', 'res', 'coil', 'tan'][Math.floor(rnd() * 6)], w = kind === 'tan' || kind === 'coil' ? 0.10 : 0.05 + rnd() * 0.02, step = w * 0.52 + 0.028;
       const spots = Array.from({ length: n }, (_, j) => [x + (along ? 0 : (j - (n - 1) / 2) * step), z + (along ? (j - (n - 1) / 2) * step : 0)]);
       if (!spots.every(([a, b]) => clear(a, b, 0.09) && this.pcb.free(a, b) && list.every(p => Math.hypot(p.x - a, p.z - b) > 0.09))) continue;
       made++;
       for (const [a, b] of spots) list.push({ x: a, y: Y, z: b, w, kind, turn: !along });
     }
-    this.group.add(k.crumbs(list));
   }
 
   buildScreen(k) {
@@ -614,6 +650,8 @@ export class Laptop {
     const fgApp = apps.find(a => a.fg) ?? apps[0] ?? { id: 'browser', title: title || 'PC Pulse', sub: label, color: '#42acd2', cpu: load };
     const bgApp = apps.find(a => a !== fgApp) ?? null;
 
+    x.save();
+    x.translate(0, this.lift ?? 0); // a taller screen has room above the windows
     // 1. Optional background cascaded window (gives authentic multi-window desktop depth!)
     if (bgApp) {
       const bc = bgApp.color || hexOf(bgApp.id || 'bg');
@@ -700,7 +738,7 @@ export class Laptop {
     const sx = 808, sy = 44, sw = 434, sh = 462;
     card(sx, sy, sw, sh, 20, 'rgba(9, 21, 34, 0.88)', 'rgba(66, 152, 192, 0.55)', 2);
     x.fillStyle = '#8ec2da'; x.font = '600 20px FiraGO';
-    x.fillText(this.formFactor === 'desktop' ? 'DESKTOP PC · PULSE' : 'LAPTOP · PULSE', sx + 24, sy + 36);
+    x.fillText(this.formFactor === 'desktop' ? 'DESKTOP PC · PULSE' : this.title, sx + 24, sy + 36);
     x.fillStyle = '#eef8ff'; x.font = '700 74px FiraGO';
     const loadTxt = `${Math.round(load)}%`;
     x.fillText(loadTxt, sx + 24, sy + 104);
@@ -742,13 +780,14 @@ export class Laptop {
       x.fillText(clipText(footerTxt, sw - 64), sx + 34, sy + sh - 35);
     }
 
+    x.restore();
     // 4. Bottom Glass Desktop Taskbar / Dock
     const dy = H2 - 74, dh = 58;
     card(38, dy, W2 - 76, dh, 18, 'rgba(8, 19, 31, 0.92)', 'rgba(66, 126, 158, 0.5)', 1.8);
     // Start / Pulse orb
     card(56, dy + 10, 38, 38, 11, '#2687b5', '#7be0ff', 1.5);
     x.fillStyle = '#fff'; x.font = '700 20px FiraGO'; x.textAlign = 'center';
-    x.fillText('❖', 75, dy + 30);
+    x.fillText(this.logo, 75, dy + 30);
 
     // Running App Icons in the Taskbar
     const dockApps = apps.length ? apps : [fgApp];
@@ -845,18 +884,23 @@ export class Laptop {
 
     if (this.coreMesh) {
       this.coreMesh.material.uniforms.uHeat.value = v.cpuHeat;
-      const { cols, rows, size } = this.grid, m = this.m4 ??= new THREE.Matrix4();
+      const m = this.m4 ??= new THREE.Matrix4();
       for (let i = 0; i < this.coreMesh.count; i++) {
         this.coreNow[i] += ((this.cores[i] ?? 0) / 100 - this.coreNow[i]) * Math.min(1, dt * 5);
         const l = this.coreNow[i];
-        m.makeScale(1, 0.05 + l * 0.75, 1).setPosition((i % cols - (cols - 1) / 2) * size, 0.004, (Math.floor(i / cols) - (rows - 1) / 2) * size);
+        this.column(i, l, m);
         this.coreMesh.setMatrixAt(i, m);
         this.load.array[i] = l;
       }
       this.coreMesh.instanceMatrix.needsUpdate = this.load.needsUpdate = true;
     }
 
-    const u = this.cells.u, set = (name, i, x) => { u[name].value[i] = x; };
+    this.live(t, dt);
+  }
+
+  // Everything on the board that shows what the computer does right now.
+  live(t, dt) {
+    const v = this.v, u = this.cells.u, set = (name, i, x) => { u[name].value[i] = x; };
     u.uTime.value = t;
     set('uFill', 0, v.ram); set('uFill', 1, v.vram); set('uFill', 2, v.full);
     set('uGet', 0, 0.03 + v.cpu * 0.5); set('uPut', 0, v.move * 0.7); set('uGet', 1, v.gpu * 0.8); set('uGet', 2, v.read); set('uPut', 2, v.write);

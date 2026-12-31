@@ -1,7 +1,8 @@
+import { FINISHES } from './scene/air.js';
 import { Board } from './board.js';
 import { FLOWS, HEX, hexOf } from './palette.js';
 import { h, icon } from './format.js';
-import { LANG, T, setLang } from './i18n.js';
+import { LANG, MAC, T, setLang } from './i18n.js';
 import { activity } from './scene/stage.js';
 
 const $ = id => document.getElementById(id);
@@ -11,22 +12,33 @@ const PARTS = ['cpu', 'ram', 'gpu', 'disk', 'net', 'router', 'provider', 'cable'
 const mainCard = s => s.net.cards.find(c => c.name === s.net.name);
 const tempTone = c => (c >= 82 ? 'hot' : c >= 65 ? 'warm' : 'cool');
 
+const watts = v => T.kv.w(v), about = v => `≈ ${watts(v)}`;
+// the state of the battery in a word, and its watts with their direction
+const batteryIs = b => T.energy[b.charging ? 'charging' : !b.ac ? 'drains' : b.pct >= 100 ? 'full' : 'holds'];
+const cellWatts = v => [T.energy[v < -0.05 ? 'out' : 'into'], T.energy.w(Math.abs(v))];
+const lasts = min => { const m = Math.max(5, Math.round(min / 5) * 5); return T.duration(0, Math.floor(m / 60), m % 60); };
+const pressure = s => (MAC ? T.pressure[s.mem.pressure] ?? null : null); // macOS says how hard memory is; Windows has no such word
+
 const LEGEND = {
   down: s => [T.rate(s.net.down), s.net.down > 200], up: s => [T.rate(s.net.up), s.net.up > 200],
   read: s => [T.rate(s.disk.read), s.disk.read > 1000], write: s => [T.rate(s.disk.write), s.disk.write > 1000],
   cpu: s => [T.pct(s.cpu.total), true], gpu: s => (s.gpu ? [T.pct(s.gpu.util), s.gpu.util > 0.5] : [T.none, false]),
   ram: s => { const d = s.apps.reduce((v, a) => v + Math.abs(a.ramDelta), 0); return d > 100000 ? [`± ${T.rate(d)}`, true] : [T.calmRam, false]; },
   input: s => [s.input ? T.inputOn : T.inputOff, s.input],
+  energy: s => [s.energy ? T.energy.w(s.energy.system) : T.none, !!s.energy],
   live: s => { const v = s.apps.reduce((x, a) => x + a.live, 0); return [T.rate(v), v > 100]; },
 };
 
+// where a label of the board may move when its place is taken: a little up, down or aside
+const SPREAD = [[0, 0], [0, -26], [0, 26], [-60, 0], [60, 0], [-60, -26], [60, -26], [0, -52], [-110, -14], [110, -14], [0, 52]].map(([x, y]) => [-50, -50, y, x]);
+const NEAR = [[0, 0], [0, 20], [0, -20], [-34, 0], [34, 0], [-34, 20], [34, 20]].map(([x, y]) => [-50, -50, y, x]);
 const SIDES = [r => [-50, 0, r], r => [-50, -100, -r], r => [0, -50, 0, r], r => [-100, -50, 0, -r]];
 
 const METRICS = [
   { id: 'cpu', max: 100, series: [['cpu', s => s.cpu.total]], fmt: v => T.pct(v),
     say: s => T.cpuSay(s.cpu.total, s.temps?.cpu, s.temps?.cpuReal) },
   { id: 'ram', max: 100, series: [['ram', s => s.mem.used / s.mem.total * 100]], fmt: v => T.pct(v),
-    say: s => T.ramSay(T.bytes(s.mem.used), T.bytes(s.mem.total)) },
+    say: s => { const p = pressure(s); return p ? T.pressure.short(p[0], s.mem.swap > 0 ? T.bytes(s.mem.swap) : '') : T.ramSay(T.bytes(s.mem.used), T.bytes(s.mem.total)); } },
   { id: 'gpu', max: 100, series: [['gpu', s => s.gpu?.util ?? 0]], fmt: v => T.pct(v),
     say: s => {
       const gt = s.gpu?.temp ?? s.temps?.gpu;
@@ -49,7 +61,7 @@ const METRICS = [
 export class Hud {
   constructor(stage, action, onSelect, onHover, onStress) {
     Object.assign(this, {
-      stage, action, onSelect, onStress,
+      stage, action, onSelect, onStress, which: stage.laptop.mac ?? null,
       sel: null,
       icons: new Map(),
       labels: new Map(), places: new Map(), caps: new Map(), tags: new Map(), stops: new Map(), nodes: new Map(),
@@ -122,12 +134,25 @@ export class Hud {
       h('span', { class: 'ff-lbl' }, T.chassisLabel, this.chassisTag),
       h('div', { class: 'ff-group' }, mkChassis('laptop'), mkChassis('desktop')),
     );
+    if (MAC) { // the computer is known; its colour and the name on its back can be changed
+      this.finishes = this.swatches(id => this.action(`finish:${id}`));
+      this.lidInput = h('input', { type: 'text', maxlength: 18, spellcheck: 'false', 'aria-label': T.lid.name, title: T.lid.hint });
+      this.lidInput.addEventListener('change', () => this.action('lidName', this.lidInput.value));
+      this.lidInput.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { if (e.key === 'Escape') this.lidInput.value = this.st?.lidName ?? ''; this.lidInput.blur(); } });
+      this.lidSwitch = h('button', { class: 'switch', role: 'switch', 'aria-label': T.lid.show, title: T.lid.show, onclick: () => this.action('lidShown') });
+      const row = $('chassis-row');
+      row.className = 'mac';
+      row.replaceChildren(h('b', { class: 'mac-name' }, [this.which.name, this.which.size && `${this.which.size}″`, this.which.chip].filter(Boolean).join(' ')),
+        ...(this.finishes.length > 1 ? [h('div', { class: 'ff-group', role: 'group', 'aria-label': T.finish }, this.finishes)] : []),
+        h('div', { class: 'mac-lid' }, h('span', { class: 'ff-lbl' }, T.lid.name), this.lidInput, this.lidSwitch));
+      if (this.st) this.syncLid(this.st);
+    }
     this.syncChassisUI();
 
     // Hardware Temperature gauges (in-place updated, zero flicker)
     this.tempRows = {};
-    const tempTargets = { cpu: { type: 'part', id: 'cpu' }, gpu: { type: 'part', id: 'gpu' }, disk: { type: 'part', id: 'disk' }, board: { type: 'bit', id: 'chipset', of: null } };
-    const sensorRows = ['cpu', 'gpu', 'disk', 'board'].map(k => {
+    const tempTargets = { cpu: { type: 'part', id: 'cpu' }, gpu: { type: 'part', id: 'gpu' }, disk: { type: 'part', id: 'disk' }, board: { type: 'bit', id: 'chipset', of: null }, chip: MAC ? { type: 'bit', id: 'm3', of: 'cpu' } : { type: 'part', id: 'cpu' }, battery: { type: 'bit', id: 'battery', of: null } };
+    const sensorRows = ['chip', 'cpu', 'gpu', 'disk', 'board', 'battery'].map(k => {
       const valEl = h('b', { class: 't-val' }, '– °C');
       const barEl = h('i', {});
       const row = h('button', { class: 'temp-row cool', onclick: () => this.select(tempTargets[k]) },
@@ -136,6 +161,7 @@ export class Hud {
         valEl,
         h('div', { class: 't-track' }, barEl),
       );
+      row.hidden = k === 'chip' || k === 'battery';
       this.tempRows[k] = { row, valEl, barEl };
       return row;
     });
@@ -166,8 +192,8 @@ export class Hud {
     this.syncStressUI();
 
     this.legend = {};
-    $('legend').replaceChildren(...FLOWS.concat().sort((a, b) => Object.keys(LEGEND).indexOf(a) - Object.keys(LEGEND).indexOf(b)).map(k => {
-      const v = h('span', {}, ''), row = h('div', { class: 'row off' }, icon(k === 'ram' ? 'hex' : k), h('b', {}, T.flows[k]), v);
+    $('legend').replaceChildren(...FLOWS.filter(k => MAC || k !== 'energy').sort((a, b) => Object.keys(LEGEND).indexOf(a) - Object.keys(LEGEND).indexOf(b)).map(k => {
+      const v = h('span', {}, ''), row = h('div', { class: 'row off' }, icon(k === 'ram' ? 'hex' : k === 'energy' ? 'power' : k), h('b', {}, T.flows[k]), v);
       this.legend[k] = { v, row };
       return row;
     }));
@@ -192,6 +218,9 @@ export class Hud {
 
     for (const [, el] of this.partLabels ?? []) el.remove();
     this.partLabels = PARTS.map(id => { const el = h('button', { class: 'part', 'data-sel': `part:${id}` }, T.parts[id][0]); $('labels').append(el); return [id, el]; });
+    this.near = {}; // where the names of the parts stand now
+    for (const [, el] of this.energyLabels ?? []) el.remove();
+    this.energyLabels = (MAC ? ['battery', 'charger', 'system', 'rest'] : []).map(id => { const t = h('span', {}), sub = h('span', {}), el = h('button', { class: `part energy gone${id === 'battery' ? ' cell' : ''}`, 'data-sel': this.which?.battery === false ? 'bit:mains' : 'bit:battery' }, t, sub); $('labels').append(el); return [id, el, t, sub]; });
     for (const l of [...this.labels.values(), ...this.places.values(), ...this.caps.values(), ...this.tags.values(), ...this.stops.values()]) (l.el ?? l).remove();
     this.labels.clear(); this.places.clear(); this.caps.clear(); this.tags.clear(); this.stops.clear();
 
@@ -212,6 +241,25 @@ export class Hud {
     if (this.stage.controls.autoRotate) this.btn.orbit.setAttribute('aria-pressed', true);
     if (!$('help').hidden) this.help();
     this.detailKey = '';
+  }
+
+  swatches(run) {
+    return this.which.finishes.map(id => { const b = h('button', { class: 'swatch', 'data-finish': id, title: T.finishes[id], 'aria-label': T.finishes[id], onclick: () => run(id) }); b.style.setProperty('--c', FINISHES[id][1]); return b; });
+  }
+  syncLid(st) {
+    if (document.activeElement !== this.lidInput) this.lidInput.value = st.lidName;
+    this.lidInput.disabled = !st.lidShown;
+    this.lidSwitch.setAttribute('aria-checked', st.lidShown);
+  }
+
+  // A Mac that does not tell its colour is asked for it once.
+  askFinish(then) {
+    const box = $('help'), [title, sub] = T.askFinish, close = () => { box.hidden = true; box.onclick = null; then(); };
+    const list = this.swatches(id => { this.action(`finish:${id}`); close(); });
+    box.replaceChildren(h('div', { role: 'dialog', 'aria-label': title, class: 'ask' }, h('h2', {}, title), h('p', {}, sub), h('div', { class: 'ask-list' }, list.map(b => { const t = h('span', {}, T.finishes[b.dataset.finish]); return h('label', {}, b, t); }))));
+    box.hidden = false;
+    box.onclick = e => { if (e.target === box) close(); };
+    list[0].focus({ preventScroll: true });
   }
 
   syncChassisUI() {
@@ -248,9 +296,14 @@ export class Hud {
     }
     this.stressLiveCard.hidden = false;
     this.stressStatusTitle.textContent = T.stressRunning(T.stressBtns[st.kind] ?? st.kind, st.leftSec ?? 0);
+    this.stressScoreEl.parentElement.classList.toggle('two', st.kind === 'disk');
+    if (st.kind === 'disk') { // writing and reading are two different speeds
+      const mb = v => (v > 0 ? `${Math.round(v)}` : '…');
+      this.stressScoreEl.textContent = T.diskScore(mb(st.write), mb(st.read), st.cached);
+    }
     const rate = st.kind === 'gpu' ? this.stage.gpuStress.opsPerSec : (st.rate ?? 0);
     const unit = st.kind === 'gpu' ? 'Gops/s' : (st.unit ?? '');
-    this.stressScoreEl.textContent = rate > 0.05 ? `${rate.toFixed(1)} ${unit}` : '…';
+    if (st.kind !== 'disk') this.stressScoreEl.textContent = rate > 0.05 ? `${rate.toFixed(1)} ${unit}` : '…';
     this.stressFillEl.style.transform = `scaleX(${Math.max(0.03, Math.min(1, st.progress ?? 0)).toFixed(3)})`;
   }
 
@@ -286,16 +339,22 @@ export class Hud {
   setState(st) {
     if (st.lang !== LANG) { setLang(st.lang); this.build(); if (this.s) this.set({ ...this.s, story: [] }, true); }
     const [text, btn] = $('exact').children;
-    text.textContent = st.exact === 'on' ? T.exactOn : T.exactOff;
+    this.mac = st.platform === 'darwin';
+    btn.hidden = this.mac; // macOS counts every byte without a special mode
+    text.textContent = this.mac ? this.exactText(this.s) : st.exact === 'on' ? T.exactOn : T.exactOff;
     btn.textContent = T.exactBtn[st.exact];
     btn.disabled = st.exact === 'starting';
     this.btn.display.hidden = st.displays < 2;
     this.btn.chill.setAttribute('aria-pressed', st.chill);
     for (const m of this.modes) m.setAttribute('aria-pressed', m.dataset.mode === st.mode);
+    for (const b of this.finishes ?? []) b.setAttribute('aria-pressed', b.dataset.finish === st.finish);
+    if (this.lidInput) this.syncLid(st);
     if (this.st && this.st.mode !== st.mode) this.hello(...T.modes[st.mode]);
-    else if (this.st && this.st.chill !== st.chill) this.hello(...(st.chill ? T.chillOn : T.chillOff));
+    else if (this.st && this.st.chill !== st.chill) this.hello(...(st.chill ? (st.chillAuto ? T.chillAuto : T.chillOn) : T.chillOff));
     this.st = st;
   }
+
+  exactText(s) { return !s ? '' : s.exact ? T.exactMac : T.exactLost; }
 
   hello(title, text) {
     const e = $('hello');
@@ -313,6 +372,11 @@ export class Hud {
   }
 
   // ------------------------------------------------------------------ async 500ms telemetry tick (in-place DOM updates, zero flicker)
+  // What happened while nobody was looking belongs into the charts and into the news.
+  catchUp(list) {
+    for (const s of list) for (const m of METRICS) m.series.forEach(([, f], i) => { const a = this.hist[m.id][i]; a.push(f(s)); if (a.length > HISTORY) a.shift(); });
+  }
+
   set(s, repaint) {
     this.s = s;
     if (s.stress) this.setStress(s.stress);
@@ -323,8 +387,10 @@ export class Hud {
     if ($('health').className !== s.health.level) $('health').className = s.health.level;
 
     this.updateTemps(s);
+    if (this.mac) { const p = $('exact').firstElementChild, v = this.exactText(s); if (p.textContent !== v) p.textContent = v; }
 
     for (const [k, f] of Object.entries(LEGEND)) {
+      if (!this.legend[k]) continue;
       const [v, on] = f(s);
       if (this.legend[k].v.textContent !== v) this.legend[k].v.textContent = v;
       this.legend[k].row.classList.toggle('off', !on);
@@ -363,7 +429,7 @@ export class Hud {
 
   updateTemps(s) {
     const tp = s.temps;
-    const vals = {
+    const vals = s.host?.os === 'mac' ? Object.fromEntries(Object.keys(this.tempRows).map(k => [k, [tp?.[k] ?? null, true]])) : { // a Mac shows its sensors or nothing
       cpu: [tp?.cpu ?? (40 + s.cpu.total * 0.45), !!tp?.cpuReal],
       gpu: [s.gpu?.temp ?? tp?.gpu ?? (38 + (s.gpu?.util ?? 0) * 0.42), !!(s.gpu?.temp || tp?.gpuReal)],
       disk: [tp?.disk ?? (36 + s.disk.active * 0.2), !!tp?.diskReal],
@@ -373,6 +439,8 @@ export class Hud {
     for (const [k, [c, real]] of Object.entries(vals)) {
       const r = this.tempRows[k];
       if (!r) continue;
+      r.row.hidden = c === null;
+      if (c === null) continue;
       if (!real) anyApprox = true;
       const txt = `${real ? '' : '≈ '}${Math.round(c)}°C`;
       if (r.valEl.textContent !== txt) r.valEl.textContent = txt;
@@ -427,6 +495,7 @@ export class Hud {
     }
     const sayTxt = o.hover !== null && i === at ? T.ago(Math.round(o.hover * 0.5)) : o.say(this.s);
     if (o.sayEl.textContent !== sayTxt) o.sayEl.textContent = sayTxt;
+    if (o.id === 'ram' && pressure(this.s)) o.sayEl.dataset.pressure = this.s.mem.pressure; else delete o.sayEl.dataset.pressure;
   }
 
   paintMetricNumbers(o) {
@@ -455,10 +524,11 @@ export class Hud {
         this.labels.set(a.id, l);
       }
       if (l.b.textContent !== a.title) l.b.textContent = a.title;
-      const [kind, power] = activity(a)[0], quiet = power < 0.05, ic = quiet ? null : kind;
+      const [kind, power] = activity(a)[0], quiet = power < 0.05, ic = a.call ? 'live' : quiet ? null : kind;
       if (l.kind !== ic) { l.kind = ic; l.s.replaceChildren(...(ic ? [icon(ic === 'ram' ? 'hex' : ic)] : []), l.t); }
-      const nxt = quiet ? T.idle : T.act[kind](kind === 'cpu' || kind === 'gpu' ? T.pct(a[kind]) : kind === 'ram' ? `${a.ramDelta > 0 ? '+' : '−'}${T.rate(Math.abs(a.ramDelta))}` : T.rate(a[kind]));
+      const nxt = a.call ? T.call : a.back ? T.back : quiet ? T.idle : T.act[kind](kind === 'cpu' || kind === 'gpu' ? T.pct(a[kind]) : kind === 'ram' ? `${a.ramDelta > 0 ? '+' : '−'}${T.rate(Math.abs(a.ramDelta))}` : T.rate(a[kind]));
       if (l.t.data !== nxt) l.t.data = nxt;
+      l.idle = nxt === T.idle;
       l.el.classList.toggle('dim', this.sel?.type === 'app' && this.sel.id !== a.id);
     }
     for (const [id, l] of this.labels) if (!seen.has(id)) { l.el.remove(); this.labels.delete(id); }
@@ -514,15 +584,30 @@ export class Hud {
     }
     const wifi = s.net.cards.find(c => c.kind === 'wifi' && c.on), lan = s.net.cards.find(c => c.kind === 'cable');
     this.hasLan = !!lan;
+    for (const [id, , t, sub] of this.energyLabels) {
+      const [text, more = ''] = this.energyText(id, s);
+      if (t.textContent !== text) t.textContent = text;
+      if (sub.textContent !== more) sub.textContent = more;
+    }
     const part = (id, text) => { const el = this.partLabels.find(p => p[0] === id)[1]; if (el.textContent !== text) el.textContent = text; };
     part('provider', T.ispTag(s.provider.name));
     part('router', wifi && s.net.kind !== 'cable' ? `${T.parts.router[0]}: ${T.routerWifi(wifi.signal ?? '–')}` : lan?.on ? `${T.parts.router[0]}: ${T.link.cable}` : T.parts.router[0]);
-    part('net', `${T.parts.net[0]}: ${T.packets(Math.round(s.net.pktIn + s.net.pktOut))}`);
+    part('net', MAC && s.net.kind === 'cable' ? T.parts.net[0] : `${T.parts.net[0]}: ${T.packets(Math.round(s.net.pktIn + s.net.pktOut))}`);
     if (lan) {
       const cblEl = this.partLabels.find(p => p[0] === 'cable')[1];
       const cblTxt = lan.on ? T.cableOn(T.rate(lan.down), T.rate(lan.up)) : T.cableOff;
       if (cblEl.textContent !== cblTxt) cblEl.textContent = cblTxt;
     }
+  }
+
+  // The words over the board: what comes from the charger, what the battery takes or gives, and what the computer uses. Nothing measured, nothing said.
+  energyText(id, s) {
+    const t = T.energy, e = s.energy, b = s.battery;
+    if (id === 'battery') return b ? [t.bat(b.pct, batteryIs(b)), typeof e?.cell === 'number' ? cellWatts(e.cell).join(': ') : ''] : [''];
+    if (!e) return [''];
+    if (id === 'charger') return !b ? [`${t.mains}: ${t.w(e.system)}`] : [typeof e.charger === 'number' ? `${t.charger}: ${t.w(e.charger)}` : ''];
+    if (id === 'system') return [b ? `${t.system}: ${t.w(e.system)}` : ''];
+    return [`${t.rest}: ≈ ${t.w(e.rest)}`];
   }
 
   placeOf(n) { const p = n.city ?? n.country; return p && (n.further ? T.further(p) : p); }
@@ -548,22 +633,35 @@ export class Hud {
     for (const [id, on] of [['bar', !document.body.classList.contains('idle')], ['hello', $('hello').classList.contains('on')]]) {
       if (on) { const r = $(id).getBoundingClientRect(); taken.push([r.left, r.top, r.right, r.bottom]); }
     }
-    const put = (el, p, ax, ay, dy, dx = 0) => {
-      let ok = !!p;
+    const put = (el, p, ax, ay, dy, dx = 0, own) => {
+      let ok = !!p && (!MAC || !!el.textContent);
       if (ok) {
         const w = el.offsetWidth, hgt = el.offsetHeight, x = p[0] + dx + ax * w / 100, y = p[1] + dy + ay * hgt / 100;
-        ok = x > lo && x + w < hi && taken.every(([a, b, c, d]) => x + w < a || x > c || y + hgt < b || y > d);
+        ok = x > lo && x + w < hi && (!MAC || (y > 0 && y + hgt < innerHeight - st.inset.b)) && taken.every(([a, b, c, d, id]) => (id && id === own) || x + w < a || x > c || y + hgt < b || y > d);
         if (ok) taken.push([x, y, x + w, y + hgt]);
       }
       el.classList.toggle('gone', !ok);
       if (ok) el.style.transform = `translate(${(p[0] + dx).toFixed(1)}px, ${(p[1] + dy).toFixed(1)}px) translate(${ax}%, ${ay}%)`;
     };
-    for (const [id, l] of this.labels) {
+    // The first of some places that is free. A name keeps its place and does not jump; now and then it looks whether a better one is free again.
+    const now = performance.now(), any = (o, el, p, list, own) => {
+      const from = o.side ?? 0, again = from > 0 && now - o.at > 1500, tries = again ? list.keys() : [from, ...list.keys()];
+      if (again || !o.at) o.at = now;
+      for (const i of tries) { put(el, p, ...list[i], own); if (!p || !el.classList.contains('gone')) { if (p && i !== from) { o.side = i; o.at = now; } break; } }
+    };
+    if (MAC) { // no name lies on the figure of another program
+      const all = [...this.labels].map(([id, l]) => { const o = st.orbs.map.get(id), p = o && !o.leaving && o.scale > 0.4 ? st.screen(o.group.position) : null; return { id, l, p, r: p ? st.pixels(o.radius, o.group.position) : 0 }; });
+      for (const { id, p, r } of all) if (p) taken.push([p[0] - r * 0.85, p[1] - r * 0.85, p[0] + r * 0.85, p[1] + r * 0.85, id]);
+      for (const { id, l, p, r } of all) { const d = r * 1.12 + 3, out = p && p[0] < (lo + hi) / 2 ? -1 : 1; any(l, l.el, p, [[-50, 0, d, 0], [-50, -100, -d, 0], [out < 0 ? -85 : -15, 0, d * 0.95, 0], out < 0 ? [-100, -50, 0, -d] : [0, -50, 0, d], out < 0 ? [0, -50, 0, d] : [-100, -50, 0, -d]], id); }
+      for (const row of this.energyLabels) { const [id, el] = row, at = id === 'rest' ? null : st.energyPoint(id); any(row, el, at && st.screen(at), SPREAD); }
+    }
+    for (const [id, l] of MAC ? [] : this.labels) {
       const o = st.orbs.map.get(id);
       const p = o && !o.leaving && o.scale > 0.4 ? st.screen(o.group.position) : null;
       put(l.el, p, -50, 0, p ? st.pixels(o.radius, o.group.position) * 1.12 + 3 : 0);
     }
-    for (const [id, el] of this.partLabels) { const isp = id === 'provider', p = id === 'cable' && !this.hasLan ? null : st.screen(st.labelPoint(id), isp); put(el, p, -50, isp ? -100 : -50, isp && p ? -st.pixels(0.95 * st.threads.step / 0.165, st.threads.world.at) - 4 : 0); }
+    for (const [id, el] of this.partLabels) { const isp = id === 'provider', p = id === 'cable' && !this.hasLan ? null : st.screen(st.labelPoint(id), isp); if (MAC && !isp && id !== 'cable') any(this.near[id] ??= {}, el, p, NEAR); else put(el, p, -50, isp ? -100 : -50, isp && p ? -st.pixels(0.95 * st.threads.step / 0.165, st.threads.world.at) - 4 : 0); }
+    for (const [id, el] of this.energyLabels) if (id === 'rest') { const at = st.energyPoint(id); put(el, at && st.screen(at), -100, -50, 0, -12); }
     const wire = this.partLabels.find(p => p[0] === 'cable')[1];
     for (let i = 1; i < 10 && this.hasLan && wire.classList.contains('gone'); i++) put(wire, st.screen(st.labelPoint('cable', i % 5)), i < 5 ? -50 : -100, -50, 0);
     for (const o of this.tags.values()) { const p = st.threads.tagPoint(o.t, this.tv ??= st.tmp.clone()); put(o.el, p && !(this.sel?.type === 'app' && this.sel.id !== o.t.id) ? st.screen(p) : null, -50, -50, 0); }
@@ -645,6 +743,44 @@ export class Hud {
     head.replaceChildren(leadNode, h('div', { class: 'head-titles' }, h('h3', {}, titleText), subNode || ''), actions);
   }
 
+  // What is measured in the small parts of a MacBook.
+  macFacts(id, s) {
+    const k = T.kv, p = s.power ?? {}, w = v => (typeof v === 'number' ? k.w(v) : k.noData), slow = this.which.slow, mean = kind => { const a = s.cpu.cores.filter((_, i) => !!slow[i] === kind); return a.reduce((x, y) => x + y, 0) / Math.max(1, a.length); };
+    const fan = i => [['fan', k.speed, typeof s.fans?.[i] !== 'number' ? k.noData : s.fans[i] < 1 ? k.still : k.rpm(Math.round(s.fans[i]))]];
+    const socket = on => [['cable', k.state, on === undefined || on === null ? k.noData : on ? k.plugged : k.empty]], heat = s.temps?.chip;
+    return {
+      m3: () => [...(typeof heat === 'number' ? [['temp', k.chip, `${Math.round(heat)}°C`]] : []), ['cpu', k.cpu, w(p.cpu)], ['gpu', k.gpu, w(p.gpu)], ['k_ai', T.bits.npu[0], w(p.ane)], ['ram', k.ram, w(p.dram)]],
+      fast: () => [['cpu', k.load, T.pct(mean(false))]],
+      calm: () => [['cpu', k.load, T.pct(mean(true))]],
+      npu: () => [['k_ai', k.watts, p.ane === 0 ? `${k.w(0)} · ${k.rests}` : w(p.ane)]],
+      pmic: () => (s.battery ? this.energyRows(s) : [['battery', k.whole, w(p.system)]]),
+      'line-power': () => [['cpu', k.watts, w(typeof p.cpu === 'number' ? p.cpu + (p.gpu ?? 0) + (p.ane ?? 0) + (p.dram ?? 0) : null)]],
+      battery: () => (s.battery ? [['battery', T.bits.battery?.[0], `${s.battery.pct}%, ${batteryIs(s.battery)}`], ...this.energyRows(s), ...(s.battery.ac ? [] : [['chill', T.energy.left, s.energy?.left ? `≈ ${lasts(s.energy.left)}` : T.energy.soon]])] : []),
+      fan: () => fan(0), fan2: () => fan(1), mains: () => [['battery', k.whole, w(p.system)]],
+      magsafe: () => socket(s.ports?.magsafe), usb1: () => socket(s.ports?.usbc?.[0]), usb2: () => socket(s.ports?.usbc?.[1]),
+      'line-mem-cpu': () => [['ram', k.ram, w(p.dram)], ['cpu', k.cpu, w(p.cpu)], ['gpu', k.gpu, w(p.gpu)]], 'line-mem-gpu': () => [['ram', k.ram, w(p.dram)], ['cpu', k.cpu, w(p.cpu)], ['gpu', k.gpu, w(p.gpu)]],
+    }[id]?.() ?? [];
+  }
+
+  energyRows(s) {
+    const t = T.energy, e = s.energy, n = v => typeof v === 'number';
+    return !e ? [] : [...(n(e.charger) ? [['cable', t.charger, t.w(e.charger)]] : []), ...(n(e.cell) ? [['battery', ...cellWatts(e.cell)]] : []), ['power', t.system, t.w(e.system)]];
+  }
+
+  // Click on the battery: who uses how much, how long it will last, and what closing a program would bring.
+  energyList(e, battery, { tip, head, ul, note }, syncList) {
+    const t = T.energy, put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+    tip.hidden = !e?.tip; head.hidden = ul.hidden = !e;
+    if (!e) { put(note, t.none); return; }
+    if (e.tip) put(tip, t.tip(e.tip.title, e.tip.minutes));
+    const order = this.calm('energy', e.apps.filter(a => a.watts >= 0.005), a => a.id), top = order.slice(0, 6), self = e.apps.find(a => a.id === 'self');
+    if (self && !top.includes(self)) top[top.length < 6 ? top.length : 5] = self; // this app never hides its own share
+    const others = e.system - e.rest - top.reduce((v, a) => v + a.watts, 0);
+    const rows = [['whole', t.whole, t.w(e.system)], ...top.map(a => [`a:${a.id}`, a.title, about(a.watts)]), ...(others >= 0.005 ? [['others', t.others, about(others)]] : []), ['rest', t.rest, about(e.rest)]];
+    syncList(ul, rows, x => x[0], () => h('li', {}, h('span', {}), h('b', {})), (li, [, name, v]) => { put(li.firstChild, name); put(li.lastChild, v); });
+    put(note, `${t.how} ${e.on ? (e.full ? t.mean : t.wait) : ''} ${t.self}`);
+  }
+
   // Updates existing DOM nodes in-place whenever the same item stays selected (eliminates 100% of scroll/animation flicker!)
   renderDetail() {
     const s = this.s, body = $('detail-body'), sel = this.sel, k = T.kv;
@@ -697,14 +833,20 @@ export class Hud {
         this.setHeader(icon(ic), bTitle, sel.of ? h('small', {}, T.parts[sel.of]?.[0] ?? '') : '');
         const kvVal = h('b', {}, '');
         const kvBox = h('div', { class: 'kv' }, icon('temp'), h('span', {}, ''), kvVal);
+        const list = MAC && (sel.id === 'battery' || sel.id === 'mains') ? { tip: h('p', { class: 'what tip' }), head: h('h4', {}, T.energy.who), ul: h('ul', { class: 'list' }), note: h('p', { class: 'note' }) } : null;
         const jumpBtn = sel.of && T.parts[sel.of]
           ? h('button', { class: 'sat-cta subtle', onclick: () => this.select({ type: 'part', id: sel.of }) }, icon(sel.of), ' ', T.parts[sel.of][0])
           : null;
-        body.replaceChildren(h('p', { class: 'what' }, bDesc), kvBox, jumpBtn || '');
-        this.detailRefs = { kvBox, kvLabel: kvBox.children[1], kvVal };
+        body.replaceChildren(h('p', { class: 'what' }, bDesc), kvBox, jumpBtn || '', ...Object.values(list ?? {}));
+        this.detailRefs = { list, kvBox, kvLabel: kvBox.children[1], kvVal };
       }
       const r = this.detailRefs;
-      if (sel.id === 'battery') {
+      if (MAC) {
+        const rows = this.macFacts(sel.id, s);
+        r.kvBox.hidden = !rows.length;
+        r.kvBox.replaceChildren(...rows.flatMap(([i, name, v]) => [icon(i), h('span', {}, name), h('b', {}, v)]));
+        if (r.list) this.energyList(s.energy, s.battery, r.list, syncList);
+      } else if (sel.id === 'battery') {
         r.kvBox.hidden = false;
         r.kvLabel.textContent = T.bits.battery[0];
         r.kvVal.textContent = this.stage.laptop.formFactor === 'desktop'
@@ -742,7 +884,7 @@ export class Hud {
           hostsHead: h('h4', {}, T.talks), hostsList: h('ul', { class: 'list' }),
           wayWrap: h('div', {}),
           newsHead: h('h4', {}, T.news), newsList: h('ul', { class: 'list news' }),
-          svcHead: h('h4', {}, T.services), svcNote: h('p', { class: 'note' }),
+          svcHead: h('h4', {}, T.services), svcNote: h('p', { class: 'note' }), partList: h('ul', { class: 'list' }),
           footNote: h('p', { class: 'note' }),
         };
         const kv = (i, name, vNode) => [icon(i), h('span', {}, name), vNode];
@@ -750,6 +892,7 @@ export class Hud {
         body.replaceChildren(
           h('p', { class: 'what' }, a.what),
           h('div', { class: 'kv' },
+            ...(MAC ? kv('power', T.energy.name, refs.watts = h('b', {})) : []),
             ...kv('cpu', k.cpu, refs.cpu), ...kv('ram', k.ram, refs.ram), ...kv('gpu', k.gpu, refs.gpu),
             ...pair('net', T.metrics.net, refs.netApprox, 'down', refs.down, 'up', refs.up),
             ...pair('disk', T.metrics.disk, refs.diskApprox, 'read', refs.read, 'write', refs.write),
@@ -757,12 +900,13 @@ export class Hud {
           refs.hostsHead, refs.hostsList,
           refs.wayWrap,
           refs.newsHead, refs.newsList,
-          refs.svcHead, refs.svcNote,
+          refs.svcHead, refs.svcNote, refs.partList,
           refs.footNote,
         );
         if (curWay) refs.wayWrap.replaceChildren(...this.timeline(curWay));
       }
       const r = this.detailRefs;
+      if (r.watts) { const o = s.energy?.apps.find(x => x.id === a.id); r.watts.textContent = o ? about(o.watts) : k.noData; }
       r.cpu.textContent = T.pct(a.cpu);
       r.ram.textContent = T.bytes(a.ram);
       r.gpu.textContent = T.pct(a.gpu);
@@ -792,9 +936,12 @@ export class Hud {
           e => { const d = new Date(e.at); return h('li', {}, icon(e.type === 'ram' ? 'hex' : e.type), h('span', {}, e.text[LANG]), h('time', {}, `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)); },
           () => {});
       }
-      r.svcHead.hidden = r.svcNote.hidden = !a.services;
+      r.svcHead.hidden = !a.services && !a.parts;
+      r.svcNote.hidden = !a.services;
+      r.partList.hidden = !a.parts;
+      if (a.parts) syncList(r.partList, a.parts, p => p[0], p => h('li', {}, h('span', {}, p[0], h('small', {}, p[1]))), () => {});
       if (a.services) r.svcNote.textContent = a.services.join(', ');
-      r.footNote.textContent = `${T.processes(a.count)}${a.path ? `. ${a.path}` : ''}`;
+      r.footNote.textContent = `${MAC && a.id === 'self' ? `${T.energy.self} ` : ''}${T.processes(a.count)}${a.path ? `. ${a.path}` : ''}`;
       return;
     }
 
@@ -843,13 +990,13 @@ export class Hud {
           onclick: () => this.triggerStress(stressKind),
         }, icon('flame'), ' ', T.stressBtns[stressKind]) : null;
         const refs = this.detailRefs = {
-          kvBox: h('div', { class: 'kv' }),
+          kvBox: h('div', { class: 'kv' }), say: h('p', { class: 'note', hidden: true }),
           quickStress,
           topHead: h('h4', {}, T.top),
           topList: h('ul', { class: 'list' }),
           upNote: h('p', { class: 'note' }),
         };
-        body.replaceChildren(h('p', { class: 'what' }, what(s.cpu.cores.length)), refs.kvBox, quickStress || '', refs.topHead, refs.topList, refs.upNote);
+        body.replaceChildren(h('p', { class: 'what' }, what(s.cpu.cores.length)), refs.kvBox, refs.say, quickStress || '', refs.topHead, refs.topList, refs.upNote);
       }
       const r = this.detailRefs;
       const wifi = s.net.cards.find(c => c.kind === 'wifi'), lan = s.net.cards.find(c => c.kind === 'cable');
@@ -872,18 +1019,20 @@ export class Hud {
           ] : []),
         ];
       };
+      const watts = id => (MAC && typeof s.power?.[id] === 'number' ? kv('battery', k.watts, k.w(s.power[id])) : []);
       const cpuT = s.temps?.cpu, gpuT = s.gpu?.temp ?? s.temps?.gpu, diskT = s.temps?.disk;
+      const press = pressure(s), squeeze = press ? [icon('ram'), h('span', {}, T.pressure.name), h('b', { 'data-pressure': s.mem.pressure }, press[0]), ...kv('hex', T.pressure.squeezed, T.bytes(s.mem.compressed)), ...kv('disk', T.pressure.swap, T.bytes(s.mem.swap))] : [];
       const facts = {
         cpu: () => [
           ...kv('cpu', k.load, T.pct(s.cpu.total)),
-          ...kv('cpu', k.speed, T.ghz((s.cpu.mhz / 1000).toFixed(1))),
-          ...(cpuT ? kv('temp', k.temp, `${s.temps?.cpuReal ? '' : '≈ '}${Math.round(cpuT)}°C`) : []),
+          ...(s.cpu.mhz ? kv('cpu', k.speed, T.ghz((s.cpu.mhz / 1000).toFixed(1))) : []),
+          ...(cpuT ? kv('temp', k.temp, `${s.temps?.cpuReal ? '' : '≈ '}${Math.round(cpuT)}°C`) : []), ...watts('cpu'),
         ],
-        ram: () => [...kv('ram', k.used, T.bytes(s.mem.used)), ...kv('ram', k.free, T.bytes(s.mem.total - s.mem.used))],
+        ram: () => [...kv('ram', k.used, T.bytes(s.mem.used)), ...kv('ram', k.free, T.bytes(s.mem.total - s.mem.used)), ...squeeze, ...watts('dram')],
         gpu: () => (s.gpu ? [
           ...kv('gpu', k.load, T.pct(s.gpu.util)),
           ...(gpuT ? kv('temp', k.temp, `${(s.gpu.temp || s.temps?.gpuReal) ? '' : '≈ '}${Math.round(gpuT)}°C`) : []),
-          ...kv('gpu', k.vram, `${T.bytes(s.gpu.used)} / ${T.bytes(s.gpu.total)}`),
+          ...(MAC ? kv('ram', k.shared, T.bytes(s.gpu.used)) : kv('gpu', k.vram, `${T.bytes(s.gpu.used)} / ${T.bytes(s.gpu.total)}`)), ...watts('gpu'),
         ] : []),
         disk: () => [
           ...kv('read', k.read, T.rate(s.disk.read)),
@@ -901,10 +1050,14 @@ export class Hud {
       if (r.kvBox.children.length === facts.length) {
         for (let i = 0; i < facts.length; i++) {
           if (r.kvBox.children[i].textContent !== facts[i].textContent) r.kvBox.children[i].textContent = facts[i].textContent;
+          if (facts[i].dataset?.pressure) r.kvBox.children[i].dataset.pressure = facts[i].dataset.pressure;
         }
       } else {
         r.kvBox.replaceChildren(...facts);
       }
+
+      r.say.hidden = !(sel.id === 'ram' && press);
+      if (!r.say.hidden) { const say = `${press[1]} ${T.pressure.about}`; if (r.say.textContent !== say) r.say.textContent = say; }
 
       const top = this.calm('top', s.top[['router', 'cable', 'provider'].includes(sel.id) ? 'net' : sel.id] ?? [], x => x.id);
       const fmt = { cpu: T.pct, gpu: T.pct, ram: T.bytes }[sel.id] ?? (v => (s.exact || sel.id === 'ram' ? '' : '≈ ') + T.rate(v));
@@ -946,6 +1099,9 @@ export class Hud {
         li.lastChild.textContent = c.down + c.up > 20 ? approx + T.rate(c.down + c.up) : '';
       });
   }
+
+  // Under the pointer: what the program is, and what "waiting" means when it waits.
+  appTip(x, y, a) { this.tip(x, y, a.what, this.labels.get(a.id)?.idle ? T.idleWhy : T.more); }
 
   tip(x, y, title, sub) {
     const t = $('tip');

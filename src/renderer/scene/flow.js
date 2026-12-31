@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MAC } from '../i18n.js';
 import { FLOWS, RGB } from '../palette.js';
 import { N } from './routes.js';
 
@@ -30,24 +31,23 @@ vec3 fly(float e, out vec3 dir){
 const GONE = 'gl_Position = vec4(2., 2., 2., 1.); return;';
 const STRIDE = 12;
 
-// Ring buffer of particles. The CPU writes one line at birth; the GPU flies the particle from there.
-class Emitter {
+// The particles of one kind. The CPU writes one line at birth; the GPU flies the particle from there.
+export class Emitter {
   constructor(base, material, max, uniforms, points) {
     this.max = max;
-    this.next = 0;
+    this.n = this.next = 0;
+    this.from = Infinity; this.to = 0; // what has changed since the last frame
     this.data = new Float32Array(max * STRIDE);
-    for (let i = 0; i < max; i++) this.data[i * STRIDE] = -1e6;
     const g = points ? new THREE.BufferGeometry() : new THREE.InstancedBufferGeometry();
     this.ib = points ? new THREE.InterleavedBuffer(this.data, STRIDE) : new THREE.InstancedInterleavedBuffer(this.data, STRIDE);
     this.ib.setUsage(THREE.DynamicDrawUsage);
     const a = (n, off) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(this.ib, 4, off));
     a('aLife', 0); a('aTint', 4); a('aLane', 8);
-    if (points) g.setDrawRange(0, max);
-    else {
+    if (!points) {
       g.index = base.index;
       g.setAttribute('position', base.attributes.position);
       if (base.attributes.normal) g.setAttribute('normal', base.attributes.normal);
-      g.instanceCount = max;
+      g.instanceCount = 0;
     }
     material.uniforms = uniforms;
     this.mesh = points ? new THREE.Points(g, material) : new THREE.Mesh(g, material);
@@ -55,30 +55,32 @@ class Emitter {
   }
 
   spawn(row, color, start, dur, size, seed, x, y, spread, tail) {
-    const o = this.next * STRIDE, d = this.data;
+    if (this.n === this.max) this.next = (this.next + 1) % this.max; // no room: the places are used again in turn
+    const at = this.n < this.max ? this.n++ : this.next, o = at * STRIDE, d = this.data;
     d[o] = start; d[o + 1] = dur; d[o + 2] = size; d[o + 3] = seed;
     d[o + 4] = color.r; d[o + 5] = color.g; d[o + 6] = color.b; d[o + 7] = row;
     d[o + 8] = x; d[o + 9] = y; d[o + 10] = spread; d[o + 11] = tail;
-    this.dirty ??= [this.next, 0];
-    this.dirty[1]++;
-    this.next = (this.next + 1) % this.max;
+    this.touch(at);
   }
+  touch(at) { this.from = Math.min(this.from, at); this.to = Math.max(this.to, at + 1); }
 
-  flush() {
-    if (!this.dirty) return;
-    const [from, n] = this.dirty, head = Math.min(n, this.max - from);
-    this.ib.clearUpdateRanges();
-    this.ib.addUpdateRange(from * STRIDE, head * STRIDE);
-    if (n > head) this.ib.addUpdateRange(0, Math.min(n - head, this.max) * STRIDE);
-    this.ib.needsUpdate = true;
-    this.dirty = null;
+  // The living stand together at the front and only they are drawn: the last one takes the place of every one that has arrived.
+  flush(now) {
+    const d = this.data;
+    for (let i = 0; i < this.n;) {
+      if (d[i * STRIDE] + d[i * STRIDE + 1] > now) { i++; continue; }
+      if (--this.n > i) { d.copyWithin(i * STRIDE, this.n * STRIDE, (this.n + 1) * STRIDE); this.touch(i); }
+    }
+    const g = this.mesh.geometry, to = Math.min(this.to, this.n);
+    if (this.mesh.isPoints) g.setDrawRange(0, this.n); else g.instanceCount = this.n;
+    this.mesh.visible = this.n > 0;
+    if (to > this.from) { this.ib.clearUpdateRanges(); this.ib.addUpdateRange(this.from * STRIDE, (to - this.from) * STRIDE); this.ib.needsUpdate = true; }
+    this.from = Infinity; this.to = 0;
   }
 
   rebase(shift) {
-    for (let i = 0; i < this.data.length; i += STRIDE) this.data[i] -= shift;
-    this.ib.clearUpdateRanges();
-    this.ib.needsUpdate = true;
-    this.dirty = null;
+    for (let i = 0; i < this.n; i++) this.data[i * STRIDE] -= shift;
+    this.from = 0; this.to = this.n;
   }
 }
 
@@ -201,6 +203,10 @@ const dust = () => new THREE.ShaderMaterial({
 });
 
 const flat = g => { const f = g.index ? g.toNonIndexed() : g; f.computeVertexNormals(); return f; };
+const bolt = () => { // a flash of lightning
+  const s = new THREE.Shape([[0.25, 1.3], [-0.75, -0.2], [-0.05, -0.2], [-0.3, -1.3], [0.75, 0.35], [0.05, 0.35]].map(p => new THREE.Vector2(...p)));
+  return flat(new THREE.ExtrudeGeometry(s, { depth: 0.36, bevelEnabled: false }).translate(0, 0, -0.18));
+};
 const arrow = () => mergeGeometries([new THREE.ConeGeometry(0.85, 1.3, 20).translate(0, 0.65, 0), new THREE.CylinderGeometry(0.32, 0.32, 1.1, 14).translate(0, -0.5, 0)]);
 
 export class FlowField {
@@ -220,13 +226,14 @@ export class FlowField {
       ram: add(flat(new THREE.CylinderGeometry(1, 1, 0.55, 6)), solid(false), 600),
       live: add(new THREE.TorusGeometry(0.8, 0.26, 10, 28), solid(false), 700),
       input: add(new THREE.SphereGeometry(0.85, 16, 12), solid(false), 400),
+      ...(MAC ? { energy: add(bolt(), solid(false), 300) } : {}),
     };
     this.tails = add(strip(), tail(), 3600);
     this.dust = add(null, dust(), 110000, true);
     for (const e of [this.kinds.down, this.kinds.cpu, this.tails, this.dust]) e.mesh.renderOrder = 10;
   }
   all() { return [...Object.values(this.kinds), this.tails, this.dust]; }
-  flush() { for (const e of this.all()) e.flush(); }
+  flush(now) { for (const e of this.all()) e.flush(now); }
   rebase(shift) { for (const e of this.all()) e.rebase(shift); }
 }
 

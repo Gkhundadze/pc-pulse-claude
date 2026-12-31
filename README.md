@@ -41,6 +41,7 @@ Close the ready-made version first. Both share the same settings, and only one c
 | `npm start` | Starts the app |
 | `npm test` | Runs the tests |
 | `npm run package` | Makes the ready-made version: `release\PC Pulse-win32-x64` and the portable zip |
+| `npm run package` on a Mac | Makes `release/PC Pulse-darwin-arm64/PC Pulse.app` for Apple chips. Copy it to Applications. It is signed without a developer account, so another Mac will warn about it |
 
 Where things are:
 
