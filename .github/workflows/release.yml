@@ -1,0 +1,100 @@
+name: Release PC Pulse (macOS & Windows)
+
+on:
+  push:
+    tags:
+      - 'v3.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Package (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            label: macOS Apple Silicon (arm64)
+            artifact: mac-arm64
+            zip: release/PC-Pulse-*-mac-arm64.zip
+          - os: windows-latest
+            label: Windows (x64)
+            artifact: win-x64
+            zip: release/PC-Pulse-*-win-x64-portable.zip
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build collector, offline Geo DB & renderer bundle
+        run: npm run build
+
+      - name: Run unit tests
+        env:
+          CI: 'true'
+        run: npm test
+
+      - name: Package signed app & portable zip
+        run: npm run package
+
+      - name: Upload packaged release zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.artifact }}
+          path: ${{ matrix.zip }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download macOS & Windows release archives
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-assets
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -lh dist-assets/
+          VER="${TAG#v}"
+          NOTES=$(cat <<EOF
+          ## PC Pulse ${VER} — macOS (Apple Silicon) & Windows (x64)
+
+          ### 🍎 macOS Version (\`PC-Pulse-${VER}-mac-arm64.zip\`)
+          - **Native Swift Collector** (Apple Silicon M1/M2/M3/M4, macOS 14+, zero administrator password required): real-time per-app traffic (\`nettop\`), chip & battery watts (\`IOReport\` + \`AppleSMC\`), thermal sensors, Unified Memory pressure & swap, MagSafe/USB-C socket status, and active call detection.
+          - **3D Apple Silicon & MacBook Scene**: M-series logic board (Fast/Efficiency cores, GPU cores, Neural Engine, Unified Memory), anodised aluminium finishes, customizable lid engraving, translucent glass keyboard/trackpad, and live energy flow streams.
+          - **How to run on Mac**: Unzip \`PC-Pulse-${VER}-mac-arm64.zip\` and move **\`PC Pulse.app\`** to \`Applications\`. *(Because it is ad-hoc signed without an Apple Developer ID, on first open right-click → Open or allow it in System Settings → Privacy & Security).*
+
+          ### 🪟 Windows Version (\`PC-Pulse-${VER}-win-x64-portable.zip\`)
+          - **Camera & Performance Upgrades**: Smooth framerate-independent camera glide (\`0.5s\`), soft floor stop, adaptive home framing, zero GPU usage while minimized/hidden with instant chart catch-up, separate Disk Stress Test write/read speeds, and automatic Chill mode on battery.
+          - **How to run on Windows**: Extract \`PC-Pulse-${VER}-win-x64-portable.zip\` and launch **\`PC Pulse.exe\`**.
+          EOF
+          )
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-assets/*.zip --clobber --repo "$REPO"
+          else
+            gh release create "$TAG" dist-assets/*.zip \
+              --repo "$REPO" \
+              --title "PC Pulse ${VER} (Windows & macOS)" \
+              --notes "$NOTES"
+          fi

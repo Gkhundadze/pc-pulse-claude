@@ -1,8 +1,8 @@
 {
   "name": "pc-pulse",
   "productName": "PC Pulse",
-  "version": "3.3.0",
-  "description": "Real-time animated 3D monitor of your computer for Windows",
+  "version": "3.4.0",
+  "description": "Real-time animated 3D monitor of your computer for Windows and macOS",
   "main": "src/main/main.js",
   "private": true,
   "license": "MIT",

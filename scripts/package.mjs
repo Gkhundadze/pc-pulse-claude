@@ -53,6 +53,12 @@ async function mac() {
   run('/usr/bin/codesign', '--force', '--deep', '--sign', '-', app);
   run('/usr/bin/codesign', '--verify', '--deep', '--strict', app);
   console.log(app);
+
+  const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const zip = path.join(root, 'release', `PC-Pulse-${version}-mac-arm64.zip`);
+  fs.rmSync(zip, { force: true });
+  run('/usr/bin/ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app, zip);
+  console.log(zip);
 }
 
 await (process.platform === 'darwin' ? mac() : windows());

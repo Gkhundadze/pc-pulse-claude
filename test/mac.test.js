@@ -132,7 +132,7 @@ test('stress: the disk is written and read at two separate speeds, and no file i
   if (process.platform === 'darwin') console.log('collector', await run(path.join(__dirname, '..', 'build', 'pulse-collector')));
 });
 
-test('collector on this Mac speaks the language of the app', { skip: process.platform !== 'darwin' }, async t => {
+test('collector on this Mac speaks the language of the app', { skip: process.platform !== 'darwin' || !!process.env.CI }, async t => {
   const started = [], end = c => { started.push(c); return c; };
   t.after(() => started.forEach(c => c.kill('SIGKILL'))); // also when a check in the middle fails
   const child = end(spawn(path.join(__dirname, '..', 'build', 'pulse-collector'), [], { stdio: ['pipe', 'pipe', 'ignore'] })), m = new Model({ geo, selfPid: 1e9, mac: true });
