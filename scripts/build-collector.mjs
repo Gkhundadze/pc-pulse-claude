@@ -31,8 +31,15 @@ function patch(sdk) {
 
 function mac() {
   const sdk = realpathSync(execFileSync('xcrun', ['--show-sdk-path'], { encoding: 'utf8' }).trim());
-  execFileSync('xcrun', ['swiftc', '-sdk', sdk, ...patch(sdk), '-O', '-swift-version', '5', '-target', `${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-macosx14.0`,
-    '-import-objc-header', path.join(root, 'collector-mac', 'Bridge.h'), '-lIOReport', '-o', path.join(out, 'pulse-collector'), ...files('collector-mac', '.swift')], { stdio: 'inherit' });
+  const flags = ['-sdk', sdk, ...patch(sdk), '-O', '-swift-version', '5', '-import-objc-header', path.join(root, 'collector-mac', 'Bridge.h'), '-lIOReport', ...files('collector-mac', '.swift')];
+  if (process.arch === 'arm64') {
+    execFileSync('xcrun', ['swiftc', ...flags, '-target', 'arm64-apple-macosx14.0', '-o', path.join(out, 'pulse-collector')], { stdio: 'inherit' });
+  } else {
+    const arm = path.join(out, 'pulse-collector-arm64'), x64 = path.join(out, 'pulse-collector-x64');
+    execFileSync('xcrun', ['swiftc', ...flags, '-target', 'arm64-apple-macosx14.0', '-o', arm], { stdio: 'inherit' });
+    execFileSync('xcrun', ['swiftc', ...flags, '-target', 'x86_64-apple-macosx14.0', '-o', x64], { stdio: 'inherit' });
+    execFileSync('/usr/bin/lipo', ['-create', '-output', path.join(out, 'pulse-collector'), arm, x64], { stdio: 'inherit' });
+  }
 }
 
 const build = { win32: windows, darwin: mac }[process.platform];

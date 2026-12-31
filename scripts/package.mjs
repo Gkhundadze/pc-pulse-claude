@@ -34,15 +34,20 @@ async function mac() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-pulse-'));
   let out;
   try {
-    run('/usr/bin/ditto', '-c', '-k', '--norsrc', '--noextattr', path.join(root, 'node_modules', 'electron', 'dist'), path.join(tmp, `electron-v${base}-darwin-arm64.zip`));
+    const zipOpts = {};
+    if (process.arch === 'arm64') {
+      run('/usr/bin/ditto', '-c', '-k', '--norsrc', '--noextattr', path.join(root, 'node_modules', 'electron', 'dist'), path.join(tmp, `electron-v${base}-darwin-arm64.zip`));
+      zipOpts.electronZipDir = tmp;
+    }
     [out] = await packager({
-      dir: root, out: path.join(root, 'release'), name: 'PC Pulse', platform: 'darwin', arch: 'arm64', electronVersion: base, electronZipDir: tmp, overwrite: true, asar: true, prune: true,
+      dir: root, out: path.join(root, 'release'), name: 'PC Pulse', platform: 'darwin', arch: 'arm64', electronVersion: base, ...zipOpts, overwrite: true, asar: true, prune: true,
       icon: path.join(root, 'scripts', 'icon.icns'), appBundleId: 'app.pcpulse.mac', appCategoryType: 'public.app-category.utilities', extendInfo: { LSMinimumSystemVersion: '14.0' },
       extraResource: [path.join(root, 'build', 'pulse-collector'), path.join(root, 'build', 'geo')],
       ignore: p => p === '/assets/icon.ico' || (p !== '' && !keep.some(k => p === k || (p.startsWith(k + '/') && k !== '/src'))),
     });
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   const app = path.join(out, 'PC Pulse.app');
+  run('/usr/bin/xattr', '-cr', app);
 
   // Electron announces a camera, a microphone and more for any app made with it. This one needs none of them and must not be able to ask.
   const plist = path.join(app, 'Contents', 'Info.plist'), info = JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plist], { encoding: 'utf8' }));

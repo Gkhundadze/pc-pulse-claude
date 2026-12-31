@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-15-intel
             label: macOS Apple Silicon (arm64)
             artifact: mac-arm64
             zip: release/PC-Pulse-*-mac-arm64.zip
